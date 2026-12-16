@@ -4,6 +4,7 @@ require_once dirname(__FILE__) . '/../../SEI.php';
 
 session_start();
 SessaoSEI::getInstance()->validarLink();
+SessaoSEI::getInstance()->validarPermissao(isset($_GET['acao']) ? (string)$_GET['acao'] : '');
 PaginaSEI::getInstance()->setTipoPagina(PaginaSEI::$TIPO_PAGINA_SIMPLES);
 
 // Id Procedimento
@@ -21,8 +22,6 @@ $numIdMdRiCadastroUrl = isset($_GET['id_md_ri_demanda_externa']) ? (int)$_GET['i
 $strParamCadastroUrl = $numIdMdRiCadastroUrl > 0 ? '&id_md_ri_demanda_externa=' . $numIdMdRiCadastroUrl : '';
 
 // URL de outras EUs
-$strUrlCadastroResposta = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_resposta_cadastrar&acao_origem=' . $_GET['acao'] . '&id_procedimento=' . $idProcedimento . $strParamCadastroUrl);
-$strUrlCadastroReiteracao = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_reiteracao_cadastrar&acao_origem=' . $_GET['acao'] . '&id_procedimento=' . $idProcedimento . $strParamCadastroUrl);
 $strUrlCadastroTiposReferencias = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_tipos_referencias_cadastrar&acao_origem=' . $_GET['acao'] . '&id_procedimento=' . $idProcedimento . $strParamCadastroUrl);
 
 // URL para recarregar a árvore do processo sem alterar o conteúdo visualizado
@@ -98,17 +97,18 @@ if (isset($_GET['id_md_ri_demanda_externa'])){
 
     $isExibirLink = true;
 
-	$arrComandos[] = '<button type="button" accesskey="S" id="btnSalvar" onclick="changeTela(\'CD\')" class="infraButton md-ri-botao-comando hideBotoesComando"'.$strStyleBotoesComando.'>
-								<span class="infraTeclaAtalho">R</span>eferências
-						</button>';
+	// Botões que o Tipo de Controle de Demandas do cadastro oculta
+	$objCadastroBotoesDTO = (new MdRiCadastroRN())->resolverCadastroProcesso([
+		'idProcedimento' => (int)$idProcedimento,
+		'idMdRiCadastro' => $numIdMdRiCadastroUrl
+	]);
+	$arrBotoesOcultos = MdRiTipoControleDemandaRN::getInstance()->obterBotoesOcultos($objCadastroBotoesDTO instanceof MdRiCadastroDTO ? (int)$objCadastroBotoesDTO->getNumIdTipoControleDemanda() : 0);
 
-	$arrComandos[] = '<button type="button" accesskey="S" id="btnSalvar" onclick="changeTela(\'RP\')" class="infraButton md-ri-botao-comando hideBotoesComando"'.$strStyleBotoesComando.'>
-								R<span class="infraTeclaAtalho">e</span>spostas
-						</button>';
-
-	$arrComandos[] = '<button type="button" accesskey="S" id="btnSalvar" onclick="changeTela(\'RI\')" class="infraButton md-ri-botao-comando hideBotoesComando"'.$strStyleBotoesComando.'>
-								S<span class="infraTeclaAtalho">o</span>licitações
-						</button>';
+	if (!$arrBotoesOcultos['referencias']) {
+		$arrComandos[] = '<button type="button" accesskey="S" id="btnSalvar" onclick="changeTela(\'CD\')" class="infraButton md-ri-botao-comando hideBotoesComando"'.$strStyleBotoesComando.'>
+									<span class="infraTeclaAtalho">R</span>eferências
+							</button>';
+	}
 
 }
 
@@ -164,6 +164,7 @@ switch ($_GET['acao']) {
 			$strGridLocal = '';
 			$strCtrlDemandasJson = '';
 			$strCtrlDemSituacoes = '';
+			$strRespostasDemandaJson = '';
 
 			// Hidratação da seção "Demanda" (Número SEI e tipo do documento)
 			$txtNumeroSei = '';
@@ -331,8 +332,9 @@ switch ($_GET['acao']) {
 
                 $arrGridDemandaExterna = [];
 
-                $unidadeHtml = '<a alt=\'' . $objDemandaExternaDTO->getStrDescricaoUnidade() . '\' title=\'' . $objDemandaExternaDTO->getStrDescricaoUnidade() . '\'  class=\'ancoraSigla\'>' . $objDemandaExternaDTO->getStrSiglaUnidade() . '</a>';
-                $usuarioHtml = '<a alt=\'' . $objDemandaExternaDTO->getStrNomeUsuario() . '\' title=\'' . $objDemandaExternaDTO->getStrNomeUsuario() . '\'  class=\'ancoraSigla\'>' . $objDemandaExternaDTO->getStrSiglaUsuario() . '</a>';
+                // mesmo HTML que o navegador serializa: a remocao da linha no grid compara o hidden com o innerHTML da celula
+                $unidadeHtml = '<a alt="' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrDescricaoUnidade()) . '" title="' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrDescricaoUnidade()) . '" class="ancoraSigla">' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrSiglaUnidade()) . '</a>';
+                $usuarioHtml = '<a alt="' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrNomeUsuario()) . '" title="' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrNomeUsuario()) . '" class="ancoraSigla">' . PaginaSEI::tratarHTML($objDemandaExternaDTO->getStrSiglaUsuario()) . '</a>';
 
                 $bolPodeVisualizarDoc = SessaoSEI::getInstance()->verificarPermissao('documento_visualizar');
 
@@ -384,15 +386,14 @@ switch ($_GET['acao']) {
                 $strGridDemandaExterna = PaginaSEI::getInstance()->gerarItensTabelaDinamica($arrGridDemandaExterna);
 
 				// Preencher grid de Demandante
-                $idDocumentoEdicao = $objDocumentoDTO->getDblIdDocumento();
-
-                $dadosArray = array($idDocumentoEdicao, true, false);
+                // Demandantes de todos os documentos do grid, sem repetir contato
+                $dadosArray = [array_column($arrGridDemandaExterna, 0), true, false];
 
                 $objDemandaExternaRIRN = new MdRiCadastroRN();
                 $arrDadosGridDemandante = $objDemandaExternaRIRN->preencherDadosDemandante($dadosArray);
 				if (is_array($arrDadosGridDemandante) && isset($arrDadosGridDemandante['msgErro']) && trim((string)$arrDadosGridDemandante['msgErro']) !== '') {
 					PaginaSEI::getInstance()->adicionarMensagem((string)$arrDadosGridDemandante['msgErro'], InfraPagina::$TIPO_MSG_ERRO);
-					$arrDadosGridDemandante = [];
+					$arrDadosGridDemandante = $arrDadosGridDemandante['demandantes'] ?? [];
 				}
 
 				if (is_array($arrDadosGridDemandante) && count($arrDadosGridDemandante) > 0) {
@@ -484,6 +485,65 @@ switch ($_GET['acao']) {
 				// Demanda de Controle (grid) para edição
 				$arrCtrlDemTmp = MdRiCtrlDemandaINT::montarMapaTemporario((int)$idDemandaExterna, $idProcedimento);
 				$strCtrlDemandasJson = json_encode(array('demandas' => $arrCtrlDemTmp));
+
+				// Respostas já gravadas: entram no temporário dos fieldsets de Respostas
+				$objRespostaDTO = new MdRiRespostaDTO();
+				$objRespostaDTO->setNumIdMdRiCadastro((int)$idDemandaExterna);
+				$objRespostaDTO->retTodos();
+				$objRespostaDTO->retStrTipoResposta();
+				$objRespostaDTO->retStrDescricaoUnidade();
+				$objRespostaDTO->retStrSiglaUnidade();
+				$objRespostaDTO->retStrNomeUsuario();
+				$objRespostaDTO->retStrSiglaUsuario();
+				$objRespostaDTO->retStrSinMerito();
+				$arrRespostas = MdRiRespostaRN::getInstance()->listar($objRespostaDTO);
+
+				// Documentos das respostas em uma consulta só
+				$arrIdsDocResposta = array_values(array_unique(InfraArray::converterArrInfraDTO($arrRespostas, 'IdDocumento')));
+				$arrDocResposta = [];
+				if (count($arrIdsDocResposta) > 0) {
+					$objDocRespDTO = new DocumentoDTO();
+					$objDocRespDTO->setDblIdDocumento($arrIdsDocResposta, InfraDTO::$OPER_IN);
+					$objDocRespDTO->retDblIdDocumento();
+					$objDocRespDTO->retStrProtocoloDocumentoFormatado();
+					$objDocRespDTO->retDtaGeracaoProtocolo();
+					$objDocRespDTO->retStrNomeSerie();
+					$arrDocResposta = InfraArray::indexarArrInfraDTO((new DocumentoRN())->listarRN0008($objDocRespDTO), 'IdDocumento');
+				}
+
+				$arrRespDemandaMap = [];
+				foreach ($arrRespostas as $objResp) {
+					$numIdDoc = (int)$objResp->getDblIdDocumento();
+					if (!isset($arrDocResposta[$numIdDoc])) {
+						continue;
+					}
+					$numIdCtrlDem = (int)$objResp->getNumIdMdRiCtrlDemanda();
+					$strChaveBase = 'D_' . $numIdCtrlDem . '_' . $numIdDoc;
+					$strChave = $strChaveBase;
+					$numSeqChave = 1;
+					while (isset($arrRespDemandaMap[$strChave])) {
+						$strChave = $strChaveBase . '_' . $numSeqChave;
+						$numSeqChave++;
+					}
+					$objDocResp = $arrDocResposta[$numIdDoc];
+					$strMerito = ($objResp->getStrSinMerito() == 'N') ? ' (Não responde mérito)' : '';
+					$arrRespDemandaMap[$strChave] = [
+						'idCtrlDemanda' => $numIdCtrlDem,
+						'numeroSei' => InfraString::toUTF8((string)$objDocResp->getStrProtocoloDocumentoFormatado()),
+						'idDocumento' => $numIdDoc,
+						'dataDocumento' => (string)$objDocResp->getDtaGeracaoProtocolo(),
+						'tipoDocumentoNome' => InfraString::toUTF8((string)$objDocResp->getStrNomeSerie()),
+						'idTipoResposta' => (int)$objResp->getNumIdTipoRespostaRI(),
+						'tipoRespostaNome' => InfraString::toUTF8((string)$objResp->getStrTipoResposta() . $strMerito),
+						'dtaOperacao' => (string)$objResp->getDtaDataInsercao(),
+						'siglaUsuario' => InfraString::toUTF8((string)$objResp->getStrSiglaUsuario()),
+						'nomeUsuario' => InfraString::toUTF8((string)$objResp->getStrNomeUsuario()),
+						'siglaUnidade' => InfraString::toUTF8((string)$objResp->getStrSiglaUnidade()),
+						'descricaoUnidade' => InfraString::toUTF8((string)$objResp->getStrDescricaoUnidade()),
+					];
+				}
+
+				$strRespostasDemandaJson = json_encode(['respostas' => (object)$arrRespDemandaMap]);
 
 				// Grid Local (UF/Cidade/Local)
 				$strGridLocal = '';
@@ -856,8 +916,6 @@ switch ($_GET['acao']) {
                         $demandaDTO->setArrMdRiRelCadastroTipoProcessoDTO($arrOrgaoDemandante);
                     }
 
-					$demandaDTO->setArrMdRiRelCadastroLocalidadeDTO(null);
-
 					// Verifica se é alteração ou novo cadastro
 					$idDemanda = null;
 					$objDTO = new MdRiCadastroDTO();
@@ -919,6 +977,86 @@ switch ($_GET['acao']) {
 						SessaoSEI::getInstance()->setAtributo('md_ri_ctrl_dem_exclusao_bloqueadas', []);
 					}
 
+					// Respostas: os fieldsets só existem na edição; gravadas depois do Controle sobre a Demanda
+					// para que a resposta de item novo receba o id real do item
+					$arrChavesRespostaPermitidas = [];
+					$arrChavesRespostaRemap = [];
+					if ($bolEdicaoDemandaExterna && isset($_POST['hdnRespostasDemandaJson'])) {
+						$fnDecodificarRespostas = function (string $strCampo): array {
+							$strJsonPost = html_entity_decode((string)($_POST[$strCampo] ?? ''), ENT_QUOTES, 'ISO-8859-1');
+							$strJsonPost = html_entity_decode($strJsonPost, ENT_QUOTES, 'ISO-8859-1');
+							$arrJson = json_decode($strJsonPost, true);
+							if (!is_array($arrJson)) {
+								$arrJson = json_decode(InfraString::toUTF8($strJsonPost), true);
+							}
+							return (is_array($arrJson) && isset($arrJson['respostas']) && is_array($arrJson['respostas'])) ? $arrJson['respostas'] : [];
+						};
+
+						// Item novo chega com a chave temporária; o mapa do salvarLote devolve o id gravado
+						$fnResolverIdCtrl = function ($mixIdCtrl) use ($arrMapaCtrlDem): int {
+							$strIdCtrl = (string)$mixIdCtrl;
+							if (isset($arrMapaCtrlDem[$strIdCtrl])) {
+								return (int)$arrMapaCtrlDem[$strIdCtrl];
+							}
+							return is_numeric($strIdCtrl) ? (int)$strIdCtrl : 0;
+						};
+
+						$objRespostaRIRN = new MdRiRespostaRN();
+
+						$objRespostaDTOExcluir = new MdRiRespostaDTO();
+						$objRespostaDTOExcluir->setNumIdMdRiCadastro((int)$idDemanda);
+						$objRespostaDTOExcluir->retTodos();
+						$arrObjRespostaExistente = $objRespostaRIRN->listar($objRespostaDTOExcluir);
+						$objRespostaRIRN->excluir($arrObjRespostaExistente);
+
+						$arrRespostasSituacao = [];
+						$arrChaveRespostaExistente = [];
+						foreach ($arrObjRespostaExistente as $objRespostaExistente) {
+							$arrChaveRespostaExistente[(int)$objRespostaExistente->getNumIdMdRiCtrlDemanda() . '_' . (int)$objRespostaExistente->getDblIdDocumento()] = true;
+						}
+
+						// Respostas à Demanda
+						$arrObjsRespostaDTO = [];
+						foreach ($fnDecodificarRespostas('hdnRespostasDemandaJson') as $strChave => $arrItem) {
+							$numIdDoc = is_array($arrItem) ? (int)($arrItem['idDocumento'] ?? 0) : 0;
+							if ($numIdDoc <= 0) {
+								continue;
+							}
+							$strIdCtrlTmp = (string)($arrItem['idCtrlDemanda'] ?? '');
+							$numIdCtrlDem = $fnResolverIdCtrl($strIdCtrlTmp);
+							$strChave = (string)$strChave;
+							if ($numIdCtrlDem > 0 && !is_numeric($strIdCtrlTmp)) {
+								$strChaveNova = preg_replace('/^D_' . preg_quote($strIdCtrlTmp, '/') . '_/', 'D_' . $numIdCtrlDem . '_', $strChave);
+								$arrChavesRespostaRemap[$strChave] = $strChaveNova;
+								$strChave = $strChaveNova;
+							}
+							$arrChavesRespostaPermitidas[] = $strChave;
+
+							$objRespostaRIDTO = new MdRiRespostaDTO();
+							$objRespostaRIDTO->setNumIdMdRiCadastro((int)$idDemanda);
+							$objRespostaRIDTO->setNumIdUnidade(SessaoSEI::getInstance()->getNumIdUnidadeAtual());
+							$objRespostaRIDTO->setNumIdTipoRespostaRI((int)($arrItem['idTipoResposta'] ?? 0));
+							$objRespostaRIDTO->setNumIdUsuario(SessaoSEI::getInstance()->getNumIdUsuario());
+							$objRespostaRIDTO->setDblIdDocumento($numIdDoc);
+							$objRespostaRIDTO->setDtaDataInsercao(InfraData::getStrDataAtual());
+							$objRespostaRIDTO->setNumIdMdRiCtrlDemanda($numIdCtrlDem > 0 ? $numIdCtrlDem : null);
+							$arrObjsRespostaDTO[] = $objRespostaRIDTO;
+
+							$arrRespostasSituacao[] = [
+								'idCtrlDemanda' => $numIdCtrlDem,
+								'idTipoResposta' => (int)($arrItem['idTipoResposta'] ?? 0),
+								'idSituacao' => (int)($arrItem['idSituacao'] ?? 0),
+								'bolNova' => !isset($arrChaveRespostaExistente[$numIdCtrlDem . '_' . $numIdDoc]),
+							];
+						}
+						if (count($arrObjsRespostaDTO) > 0) {
+							MdRiRespostaRN::manterAutoriaExistente($arrObjsRespostaDTO, $arrObjRespostaExistente);
+							$objRespostaRIRN->cadastrar($arrObjsRespostaDTO);
+						}
+
+						MdRiCtrlDemandaRN::getInstance()->alterarSituacaoRespostaMerito($arrRespostasSituacao);
+					}
+
 					// Informações Adicionais: salvas junto com o formulário principal
 					try {
 						$numIdGpParamSalvar = isset($_POST['hdnIdGrupoParam']) ? (int)$_POST['hdnIdGrupoParam'] : 0;
@@ -950,6 +1088,25 @@ switch ($_GET['acao']) {
 									}
 								}
 								$strInfoAddJson = json_encode($arrTmpInfo);
+							}
+						}
+
+						// Resposta de item novo: a chave da Informação Adicional acompanha o id real do item
+						if ($strInfoAddJson != '' && count($arrChavesRespostaRemap) > 0) {
+							$arrTmpInfoResp = json_decode($strInfoAddJson, true);
+							if (!is_array($arrTmpInfoResp)) {
+								$arrTmpInfoResp = json_decode(InfraString::toUTF8($strInfoAddJson), true);
+							}
+							$strFieldsetResp = MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA;
+							$strGpResp = (string)$numIdGpParamSalvar;
+							if (is_array($arrTmpInfoResp) && isset($arrTmpInfoResp[$strGpResp][$strFieldsetResp]) && is_array($arrTmpInfoResp[$strGpResp][$strFieldsetResp])) {
+								foreach ($arrChavesRespostaRemap as $strChaveAntiga => $strChaveNova) {
+									if (isset($arrTmpInfoResp[$strGpResp][$strFieldsetResp][$strChaveAntiga])) {
+										$arrTmpInfoResp[$strGpResp][$strFieldsetResp][$strChaveNova] = $arrTmpInfoResp[$strGpResp][$strFieldsetResp][$strChaveAntiga];
+										unset($arrTmpInfoResp[$strGpResp][$strFieldsetResp][$strChaveAntiga]);
+									}
+								}
+								$strInfoAddJson = json_encode($arrTmpInfoResp);
 							}
 						}
 
@@ -990,8 +1147,7 @@ switch ($_GET['acao']) {
 						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_DEMANDANTE] = $arrChavesDemandantePermitidas;
 						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_DETALHES_GERAIS] = array('1');
 						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_CONTROLE_SOBRE_DEMANDA] = array_values($arrMapaCtrlDem);
-						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_REITERACAO_DEMANDA] = array('1');
-						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA] = array('1');
+						$arrPermitidasPorFieldset[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA] = array_values(array_unique($arrChavesRespostaPermitidas));
 
 						$arrPermitidasPorFieldsetParaValidar = [];
 						$arrPermitidasPorFieldsetParaValidar[MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_DETALHES_GERAIS] = array('1');
@@ -1227,6 +1383,11 @@ if (isset($_GET['id_md_ri_demanda_externa']) && $isExibirLink == true) { ?>
 <?php require_once 'md_ri_cadastro_bloco_controle_sobre_demanda.php'; ?>
     <!-- FIM ::: FIELDSET CONTROLE SOBRE DEMANDA -->
 
+<?php if ($bolEdicaoDemandaExterna) { ?>
+    <!-- INICIO ::: FIELDSETS RESPOSTAS -->
+<?php require_once 'md_ri_cadastro_bloco_respostas.php'; ?>
+    <!-- FIM ::: FIELDSETS RESPOSTAS -->
+<?php } ?>
 
 
 <?php
@@ -1254,8 +1415,6 @@ PaginaSEI::getInstance()->fecharAreaDados();
     <input type="hidden" id="hdnSiglaUnidadeAtual" value="<?= $siglaUnidadeAtual ?>"/>
     <input type="hidden" id="hdnDescricaoUnidadeAtual" value="<?= $descricaoUnidadeAtual ?>"/>
     <input type="hidden" id="hdnLinkCadastroTiposReferencias" value="<?php echo $strUrlCadastroTiposReferencias ?>"/>
-    <input type="hidden" id="hdnLinkCadastroResposta" value="<?php echo $strUrlCadastroResposta ?>"/>
-    <input type="hidden" id="hdnLinkCadastroReiteracao" value="<?php echo $strUrlCadastroReiteracao ?>"/>
     <input type="hidden" id="hdnIdProcedimentoArvore" name="hdnIdProcedimentoArvore" value="<?= $_GET['id_procedimento'] ?>"/>
     <input type="hidden" id="hdnRecarregarArvore" value="<?= $bolRecarregarArvore ? 'S' : 'N' ?>" />
     <input type="hidden" id="hdnUrlRecarregarArvore" value="<?= PaginaSEI::tratarHTML((string)$strUrlRecarregarArvore) ?>" />

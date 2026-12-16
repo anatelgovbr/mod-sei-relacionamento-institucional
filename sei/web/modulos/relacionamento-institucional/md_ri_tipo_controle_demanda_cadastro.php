@@ -341,6 +341,72 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="inicializar();"');
     </div>
 
     <div class="row">
+        <div class="col-sm-12 col-md-6 col-lg-6 col-xl-6">
+            <label id="lblOcultarBotoes" class="infraLabelOpcional">Ocultar botões na tela de Cadastro:
+                <img
+                    align="top"
+                    id="imgAjudaOcultarBotoes"
+                    src="<?= $strDiretorioImagemAjuda ?>"
+                    name="ajuda"
+                    onmouseover="return infraTooltipMostrar('Marque os botões que não devem aparecer para o usuário interno na tela de Cadastro do Controle de Demandas deste Tipo. A tela do botão marcado também deixa de abrir.', 'Ajuda');"
+                    onmouseout="return infraTooltipOcultar();"
+                    class="infraImgModulo" />
+            </label>
+            <div class="mb-3">
+                <div class="form-check form-check-inline">
+                    <input
+                        type="checkbox"
+                        id="chkOcultarReferencias"
+                        name="chkOcultarReferencias"
+                        class="infraCheckbox form-check-input"
+                        tabindex="<?= $strProxTabDados ?>"
+                        <?= PaginaSEI::getInstance()->setCheckbox($strOcultarReferencias) ?> />
+                    <label class="form-check-label" for="chkOcultarReferencias">Referências</label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-sm-12 col-md-6 col-lg-6 col-xl-6">
+            <label id="lblParcialMesmoDocumento" class="infraLabelObrigatorio">Sinalizar resposta parcial só entre demandas do mesmo documento:
+                <img
+                    align="top"
+                    id="imgAjudaParcialMesmoDocumento"
+                    src="<?= $strDiretorioImagemAjuda ?>"
+                    name="ajuda"
+                    onmouseover="return infraTooltipMostrar('Define quando o ícone do Controle de Demandas (prédio colorido) recebe a bolinha verde de resposta parcial. Esse ícone do módulo aparece ao lado do número do processo na tela Controle de Processos, no Acompanhamento Especial e na árvore do processo. A mesma regra define a Situação Parcialmente Respondida na lista de Controles de Demandas do processo.\n\nCom Sim, a bolinha verde só aparece quando uma demanda pendente tem outra demanda do mesmo documento com resposta de mérito.\n\nCom Não, a bolinha verde aparece quando qualquer demanda do processo tem resposta de mérito e ainda há demanda pendente.', 'Ajuda');"
+                    onmouseout="return infraTooltipOcultar();"
+                    class="infraImgModulo" />
+            </label>
+            <div class="mb-3">
+                <div class="form-check form-check-inline">
+                    <input
+                        type="radio"
+                        id="optParcialMesmoDocumentoSim"
+                        name="rdoParcialMesmoDocumento"
+                        value="S"
+                        class="infraRadio form-check-input"
+                        tabindex="<?= $strProxTabDados ?>"
+                        <?= ($strParcialMesmoDocumento === 'S') ? 'checked="checked"' : '' ?> />
+                    <label class="form-check-label" for="optParcialMesmoDocumentoSim">Sim</label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <input
+                        type="radio"
+                        id="optParcialMesmoDocumentoNao"
+                        name="rdoParcialMesmoDocumento"
+                        value="N"
+                        class="infraRadio form-check-input"
+                        tabindex="<?= $strProxTabDados ?>"
+                        <?= ($strParcialMesmoDocumento !== 'S') ? 'checked="checked"' : '' ?> />
+                    <label class="form-check-label" for="optParcialMesmoDocumentoNao">Não</label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
         <div class="col-sm-12 col-md-5 col-lg-5 col-xl-5">
             <label id="lblTipoProcesso" for="selTipoProcesso" class="infraLabelObrigatorio">Tipos de Processos:
                 <img

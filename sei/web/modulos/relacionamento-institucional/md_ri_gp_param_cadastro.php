@@ -831,6 +831,31 @@ $strAcaoDoFormulario = SessaoSEI::getInstance()->assinarLink(
             </div>
         </fieldset>
 
+        <fieldset class="infraFieldset">
+            <legend class="infraLegend">Configurações de campos da seção Controle sobre a Demanda</legend>
+
+            <div class="container-fluid">
+
+                <!-- TIPO DE DEMANDA -->
+                <div class="row mt-2">
+                    <div class="col-md-12">
+                        <label class="infraLabelObrigatorio">Tipo de Demanda:</label>
+                    </div>
+                </div>
+
+                <div class="row align-items-center py-1 mb-3 mt-2">
+                    <div class="col-md-12 d-flex justify-content-start">
+                        <div class="form-check">
+                            <input class="infraCheckbox" type="checkbox" name="tipoDemandaObrigatorio" id="chkTipoDemandaObri" value="S" <?= $strTipoDemandaObrigatorioChk ?>>
+                            <label class="form-check-label" for="chkTipoDemandaObri" id="lblTipoDemandaObri">Preenchimento Obrigatório</label>
+                        </div>
+                    </div>
+                </div>
+                <!-- /TIPO DE DEMANDA -->
+
+            </div>
+        </fieldset>
+
     </div>
 
     <?php PaginaSEI::getInstance()->montarBarraComandosInferior($arrComandos); ?>

@@ -5,7 +5,7 @@ require_once dirname(__FILE__) . '/../web/Sip.php';
 class MdRiAtualizadorSipRN extends InfraRN
 {
     private $numSeg = 0;
-    private const VERSAO_ATUAL_DESTE_MODULO = '3.0.0';
+    private const VERSAO_ATUAL_DESTE_MODULO = '3.1.0';
     private const NOME_DESTE_MODULO = 'MÓDULO DE CONTROLE DE DEMANDAS';
     private const NOME_PARAMETRO_MODULO = 'VERSAO_MODULO_CONTROLE_DE_DEMANDAS';
     private const NOME_PARAMETRO_MODULO_LEGADO = 'VERSAO_MODULO_RELACIONAMENTO_INSTITUCIONAL';
@@ -16,7 +16,8 @@ class MdRiAtualizadorSipRN extends InfraRN
         '1.1.0', 
         '2.0.0', 
         '2.1.0', 
-        '3.0.0'
+        '3.0.0',
+        '3.1.0'
     ];
 
     public function __construct()
@@ -190,6 +191,8 @@ class MdRiAtualizadorSipRN extends InfraRN
                     $this->instalarv210();
                 case '2.1.0':
                     $this->instalarv300();
+                case '3.0.0':
+                    $this->instalarv310();
                     break;
 
                 default:
@@ -994,6 +997,72 @@ class MdRiAtualizadorSipRN extends InfraRN
         $this->logar('PERFIL GESTOR DE CONTROLE DE DEMANDAS CONFIGURADO (RECURSOS + MENU)');
 
         BancoSip::getInstance()->executarSql('insert into infra_parametro (valor, nome ) VALUES(\'3.0.0\',  \'' . self::NOME_PARAMETRO_MODULO . '\' )');
+    }
+
+    /**
+     * Instala/atualiza para a versao 3.1.0
+     *
+     * As Solicitações passam a Controle sobre a Demanda (ADR-RI-004) e as telas de Solicitação e de Tipos de
+     * Solicitação saem do módulo: remove os recursos delas, com os vínculos de perfil, os itens de menu e os
+     * vínculos na regra de auditoria, e replica a regra.
+     *
+     * @return void
+     * @throws InfraException
+     */
+    protected function instalarv310(): void
+    {
+        $strVersao = '3.1.0';
+        $this->logar('EXECUTANDO A INSTALAÇÃO/ATUALIZAÇÃO DA VERSÃO ' . $strVersao . ' DO ' . self::NOME_DESTE_MODULO . ' NA BASE DO SIP');
+
+        $objSistemaDTO = new SistemaDTO();
+        $objSistemaDTO->retNumIdSistema();
+        $objSistemaDTO->setStrSigla('SEI');
+        $objSistemaDTO = (new SistemaRN())->consultar($objSistemaDTO);
+
+        if ($objSistemaDTO == null) {
+            throw new InfraException('Sistema SEI não encontrado');
+        }
+
+        $numIdSistemaSei = $objSistemaDTO->getNumIdSistema();
+
+        $this->logar('REMOVENDO OS RECURSOS DAS TELAS DE SOLICITAÇÃO E DE TIPOS DE SOLICITAÇÃO');
+
+        $arrRecursosRemover = [
+            'md_ri_reiteracao_cadastrar',
+            'md_ri_reiteracao_consultar',
+            'md_ri_reiteracao_excluir',
+            'md_ri_tipo_reiteracao_alterar',
+            'md_ri_tipo_reiteracao_cadastrar',
+            'md_ri_tipo_reiteracao_consultar',
+            'md_ri_tipo_reiteracao_desativar',
+            'md_ri_tipo_reiteracao_excluir',
+            'md_ri_tipo_reiteracao_listar',
+            'md_ri_tipo_reiteracao_reativar',
+            'md_ri_tipo_reiteracao_selecionar',
+        ];
+
+        foreach ($arrRecursosRemover as $strNomeRecurso) {
+            $this->removerRecurso($numIdSistemaSei, $strNomeRecurso);
+        }
+
+        $objRegraAuditoriaDTO = new RegraAuditoriaDTO();
+        $objRegraAuditoriaDTO->retNumIdRegraAuditoria();
+        $objRegraAuditoriaDTO->setNumIdSistema($numIdSistemaSei);
+        $objRegraAuditoriaDTO->setStrDescricao('Modulo_Relacionamento_Institucional');
+        $objRegraAuditoriaDTO = (new RegraAuditoriaRN())->consultar($objRegraAuditoriaDTO);
+
+        if ($objRegraAuditoriaDTO == null) {
+            $this->logar('REGRA DE AUDITORIA NÃO ENCONTRADA - IGNORANDO REPLICAÇÃO');
+        } else {
+            $objReplicacaoRegraAuditoriaDTO = new ReplicacaoRegraAuditoriaDTO();
+            $objReplicacaoRegraAuditoriaDTO->setStrStaOperacao('A');
+            $objReplicacaoRegraAuditoriaDTO->setNumIdRegraAuditoria($objRegraAuditoriaDTO->getNumIdRegraAuditoria());
+
+            (new SistemaRN())->replicarRegraAuditoria($objReplicacaoRegraAuditoriaDTO);
+            $this->logar('REGRA DE AUDITORIA REPLICADA');
+        }
+
+        $this->atualizarNumeroVersao($strVersao);
     }
 
     /**

@@ -16,6 +16,8 @@ $numIdTipoControleDemanda = isset($numIdTipoControleDemanda) ? (int)$numIdTipoCo
 $strNomeTipoControle = isset($strNomeTipoControle) ? (string)$strNomeTipoControle : '';
 $strDescricao = isset($strDescricao) ? (string)$strDescricao : '';
 $strSinConcluiFluxo = isset($strSinConcluiFluxo) ? (string)$strSinConcluiFluxo : 'N';
+$strSinRespostaAutomatica = isset($strSinRespostaAutomatica) ? (string)$strSinRespostaAutomatica : 'N';
+$strDisabledRespostaAutomatica = ($strDisabled !== '' || $strSinConcluiFluxo !== 'S') ? ' disabled="disabled"' : '';
 $strDisabled = isset($strDisabled) ? (string)$strDisabled : '';
 $strAcaoRetorno = isset($strAcaoRetorno) ? (string)$strAcaoRetorno : 'md_ri_ctrl_dem_situacao_listar';
 $arrComandos = (isset($arrComandos) && is_array($arrComandos)) ? $arrComandos : [];
@@ -62,10 +64,37 @@ $strAcaoEnviarForm = PaginaSEI::getInstance()->formatarXHTML(
 				<input type="text" id="txtNome" name="txtNome" class="infraText form-control" maxlength="200"
 					value="<?=PaginaSEI::tratarHTML($strNomeSituacao)?>" <?=$strDisabled?> />
 			</div>
-			<div class="col-md-3">
-				<label class="infraLabelOpcional">&nbsp;</label><br/>
-				<input type="checkbox" id="chkConcluiFluxo" name="chkConcluiFluxo" class="infraCheckbox" value="S" <?=PaginaSEI::getInstance()->setCheckbox($strSinConcluiFluxo)?> <?=$strDisabled?> />
-				<label id="lblConcluiFluxo" for="chkConcluiFluxo" class="infraLabelCheckbox">Conclui fluxo</label>
+		</div>
+
+		<div class="row mb-1">
+			<div class="col-md-8">
+				<label id="lblConcluiFluxo" class="infraLabelObrigatorio">Conclui fluxo</label>
+				<div class="mb-1">
+					<div class="form-check form-check-inline">
+						<input type="radio" id="optConcluiFluxoSim" name="rdoConcluiFluxo" value="S" class="infraRadio form-check-input" <?= $strSinConcluiFluxo === 'S' ? 'checked="checked"' : '' ?> <?=$strDisabled?> />
+						<label class="form-check-label" for="optConcluiFluxoSim">Sim</label>
+					</div>
+					<div class="form-check form-check-inline">
+						<input type="radio" id="optConcluiFluxoNao" name="rdoConcluiFluxo" value="N" class="infraRadio form-check-input" <?= $strSinConcluiFluxo !== 'S' ? 'checked="checked"' : '' ?> <?=$strDisabled?> />
+						<label class="form-check-label" for="optConcluiFluxoNao">Não</label>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="row mb-1">
+			<div class="col-md-8">
+				<label id="lblRespostaAutomatica" class="infraLabelObrigatorio">Selecionar automaticamente na resposta de mérito</label>
+				<div class="mb-1">
+					<div class="form-check form-check-inline">
+						<input type="radio" id="optRespostaAutomaticaSim" name="rdoRespostaAutomatica" value="S" class="infraRadio form-check-input" <?= $strSinRespostaAutomatica === 'S' ? 'checked="checked"' : '' ?> <?=$strDisabledRespostaAutomatica?> />
+						<label class="form-check-label" for="optRespostaAutomaticaSim">Sim</label>
+					</div>
+					<div class="form-check form-check-inline">
+						<input type="radio" id="optRespostaAutomaticaNao" name="rdoRespostaAutomatica" value="N" class="infraRadio form-check-input" <?= $strSinRespostaAutomatica !== 'S' ? 'checked="checked"' : '' ?> <?=$strDisabledRespostaAutomatica?> />
+						<label class="form-check-label" for="optRespostaAutomaticaNao">Não</label>
+					</div>
+				</div>
 			</div>
 		</div>
 

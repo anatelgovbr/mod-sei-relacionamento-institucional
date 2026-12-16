@@ -1,19 +1,19 @@
 <?php
 
-    require_once dirname(__FILE__) . '/../../../SEI.php';
+require_once dirname(__FILE__) . '/../../../SEI.php';
 
 /**
- * ANATEL
+ * Camada de acesso a dados das respostas da Solicitacao antiga
  *
- * 19/08/2016 - criado por jaqueline.mendes@castgroup.com.br - CAST
- *
+ * TODO: remover na 3.2.0, junto com as tabelas de Solicitacao (ADR-RI-005).
  */
-    class MdRiRespostaReiteracaoBD extends InfraBD
+class MdRiRespostaReiteracaoBD extends InfraBD
+{
+	/**
+	 * @param InfraIBanco $objInfraIBanco
+	 */
+    public function __construct(InfraIBanco $objInfraIBanco)
     {
-
-        public function __construct(InfraIBanco $objInfraIBanco)
-        {
-            parent::__construct($objInfraIBanco);
-        }
-
+        parent::__construct($objInfraIBanco);
     }
+}

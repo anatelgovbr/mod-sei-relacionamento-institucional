@@ -161,6 +161,13 @@ try {
     $arrRegrasDTO[] = $funcMontarCamposDTO(MdRiGrupoParamRegraDTO::CAMPO_LOCALIDADE, 'localidadeExibir', 'localidadeObrigatorio');
     $arrRegrasDTO[] = $funcMontarCamposDTO(MdRiGrupoParamRegraDTO::CAMPO_INFO_COMPL, 'informacoesComplementaresExibir', 'informacoesComplementaresObrigatorio');
 
+    // Tipo de Demanda do Controle sobre a Demanda: sempre exibido, só a obrigatoriedade é configurada
+    $objRegraTipoDemandaDTO = new MdRiGrupoParamRegraDTO();
+    $objRegraTipoDemandaDTO->setStrNomeCampoSei(MdRiGrupoParamRegraDTO::CAMPO_TIPO_DEMANDA);
+    $objRegraTipoDemandaDTO->setStrSinExibir('S');
+    $objRegraTipoDemandaDTO->setStrSinObrigatorio(($_POST['tipoDemandaObrigatorio'] ?? 'N') === 'S' ? 'S' : 'N');
+    $arrRegrasDTO[] = $objRegraTipoDemandaDTO;
+
     // Agrega Regras no DTO do grupo
     $objGrupoParamDTO->setArrObjMdRiGrupoParamRegraDTO($arrRegrasDTO);
 

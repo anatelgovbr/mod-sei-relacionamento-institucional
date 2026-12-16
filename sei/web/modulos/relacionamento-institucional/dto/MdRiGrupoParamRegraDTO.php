@@ -16,6 +16,7 @@ class MdRiGrupoParamRegraDTO extends InfraDTO
     public const CAMPO_LOCALIDADE = 'localidade';
     public const CAMPO_UF = 'uf';
     public const CAMPO_INFO_COMPL = 'informacoesComplementares';
+    public const CAMPO_TIPO_DEMANDA = 'tipoDemanda';
 
     public const CAMPOS_MULTISELECT = [
         self::CAMPO_ENTIDADES_REL,
@@ -37,13 +38,6 @@ class MdRiGrupoParamRegraDTO extends InfraDTO
 			self::VALIDACAO_DEMANDANTE_PESSOA_JURIDICA_ASSOCIADA,
 			self::VALIDACAO_DEMANDANTE_CARGO,
 		]
-	];
-
-	public const LABEL_VALIDACAO = [
-		self::VALIDACAO_DEMANDANTE_NATUREZA_PESSOA_JURIDICA => 'Natureza do Contato Pessoa Jurídica',
-		self::VALIDACAO_DEMANDANTE_ENDERECO_COMPLETO => 'Endereço completo',
-		self::VALIDACAO_DEMANDANTE_PESSOA_JURIDICA_ASSOCIADA => 'Pessoa Jurídica associada',
-		self::VALIDACAO_DEMANDANTE_CARGO => 'Cargo',
 	];
 
     /**

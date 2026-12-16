@@ -30,7 +30,6 @@ FIELDSET DEMANDANTE-->
             <input type="hidden" id="hdnContatoObject" name="hdnContatoObject" value=""/>
             <input type="hidden" id="hdnContatoIdentificador" name="hdnContatoIdentificador" value='<?= $hdnIdContato ?>'/>
             <input type="hidden" id="hdnUrlPopUpContato" value="<?= $strUrlDemandante ?>"/>
-            <input type="hidden" id="hdnIdContato" value='<?= $hdnIdContato ?>'/>
             <input type="hidden" id="hdnTbDemandante" value="<?= $strGridDemandante ?>"/>
             <input type="hidden" id="hdnDadosDemandante" value='<?= is_array($arrayDemandante) && count($arrayDemandante) > 0 ? json_encode($arrayDemandante, JSON_FORCE_OBJECT) : null ?>'/>
 

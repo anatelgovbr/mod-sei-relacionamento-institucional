@@ -84,13 +84,9 @@
 			// Tipos permitidos (por grupo)
 			$arrIdTipoContato = $arrIdTipoContatoPermitidos;
 		} else {
-			// Sem grupo: mantem criterio fixo
-			$objRelCritCadTipoDTO = new MdRiRelCriterioCadastroTipoContatoDTO();
-            $objRelCritCadTipoDTO->setNumIdCriterioCadastro(MdRiCriterioCadastroRN::ID_CRITERIO_CADASTRO);
-            $objRelCritCadTipoDTO->retNumIdTipoContato();
-
-			$objRelCritCadTipoContatoRN = new MdRiRelCriterioCadastroTipoContatoRN();
-			$arrIdTipoContato = InfraArray::converterArrInfraDTO($objRelCritCadTipoContatoRN->listar($objRelCritCadTipoDTO), 'IdTipoContato');
+			// Sem grupo: tipos de contato do Tipo de Controle de Demandas da tela
+			$numIdTipoControleDemandaCtx = SessaoSEI::getInstance()->isSetAtributo('md_ri_ctx_id_tipo_controle_demanda') ? (int)SessaoSEI::getInstance()->getAtributo('md_ri_ctx_id_tipo_controle_demanda') : 0;
+			$arrIdTipoContato = MdRiTipoContatoINT::listarIdsTipoContatoPorTipoControle($numIdTipoControleDemandaCtx);
 		}
 
 		// Restringe aos tipos de contato com acesso na unidade
@@ -129,7 +125,7 @@
 				'Nome'
 			);
 		} else {
-			$strItensSelTipoContato = MdRiCadastroINT::montarSelectTipoContato('null', '', $_POST['selTipoContato']);
+			$strItensSelTipoContato = MdRiCadastroINT::montarSelectTipoContato('null', '', $_POST['selTipoContato'], $numIdTipoControleDemandaCtx);
 		}
 
 		if (isset($_POST['selTipoContato']) && $_POST['selTipoContato'] != 'null') {

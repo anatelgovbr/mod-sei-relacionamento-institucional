@@ -239,6 +239,7 @@ class MdRiCadastroRN extends InfraRN
 			$this->_validarClassificacao($objDTO, $objInfraException);
 			$this->_validarUnidade($objDTO, $objInfraException);
 			$this->_validarTipoContatoDemandantePermitido($objDTO, $objInfraException);
+			$this->_validarDadosDemandante($objDTO, $objInfraException);
 			$this->_validarUnicidadeTipoControle($objDTO, $objInfraException);
 
 			// validação dupla no tamanho de caracteres do campo informações complementares
@@ -524,16 +525,18 @@ class MdRiCadastroRN extends InfraRN
 
 	}
 
-	private function _validarTipoContatoDemandantePermitido(MdRiCadastroDTO $objDTO, InfraException $objInfraException)
+	/**
+	 * Confere ao salvar o Tipo de Contato de todos os Demandantes do grid, Remetentes dos documentos externos e
+	 * Interessados dos documentos internos, contra os Tipos de Contato permitidos no Grupo de Parametrização.
+	 * Só documento externo sem Remetente gera a mensagem de Demandante não identificado.
+	 *
+	 * @param MdRiCadastroDTO $objDTO
+	 * @param InfraException $objInfraException
+	 * @return void
+	 */
+	private function _validarTipoContatoDemandantePermitido(MdRiCadastroDTO $objDTO, InfraException $objInfraException): void
 	{
-		if (!$this->_documentoPrincipalEhExterno($objDTO)) {
-			return;
-		}
-
-		if (!$objDTO->isSetNumIdGrupoParam()) {
-			return;
-		}
-		$numIdGrupoParam = (int)$objDTO->getNumIdGrupoParam();
+		$numIdGrupoParam = $objDTO->isSetNumIdGrupoParam() ? (int)$objDTO->getNumIdGrupoParam() : 0;
 		if ($numIdGrupoParam <= 0) {
 			return;
 		}
@@ -543,41 +546,202 @@ class MdRiCadastroRN extends InfraRN
 			return;
 		}
 
-		if (!$objDTO->isSetDblIdDocumento()) {
+		$arrDemandantesPorDocumento = $this->_listarDemandantesPorDocumento($this->_listarIdDocumentosDemanda($objDTO));
+		$arrDemandantesExternos = array_filter($arrDemandantesPorDocumento, static fn(array $arrDocumento) => $arrDocumento['bolExterno']);
+		if (in_array([], array_column($arrDemandantesExternos, 'arrIdContato'), true)) {
+			$objInfraException->adicionarValidacao('Demandante (Remetente do Documento Externo) não identificado');
+		}
+
+		$arrIdContato = $this->_unirIdContatoDemandantes($arrDemandantesPorDocumento);
+		if (count($arrIdContato) === 0) {
 			return;
 		}
-		$numIdDocumento = (int)$objDTO->getDblIdDocumento();
-		if ($numIdDocumento <= 0) {
+
+		$objContatoDTO = new ContatoDTO();
+		$objContatoDTO->retNumIdContato();
+		$objContatoDTO->retNumIdTipoContato();
+		$objContatoDTO->retStrNome();
+		$objContatoDTO->setNumIdContato($arrIdContato, InfraDTO::$OPER_IN);
+		$objContatoDTO->setOrdStrNome(InfraDTO::$TIPO_ORDENACAO_ASC);
+		$arrObjContatoDTO = (new ContatoRN())->listarRN0325($objContatoDTO);
+
+		if (count($arrObjContatoDTO) < count($arrIdContato)) {
+			$objInfraException->adicionarValidacao('Demandante não encontrado');
+		}
+
+		foreach ($arrObjContatoDTO as $objContatoDemandanteDTO) {
+			$numIdTipoContatoDemandante = (int)$objContatoDemandanteDTO->getNumIdTipoContato();
+			$strDemandante = 'Demandante "' . $objContatoDemandanteDTO->getStrNome() . '"';
+			if ($numIdTipoContatoDemandante <= 0) {
+				$objInfraException->adicionarValidacao($strDemandante . ' sem Tipo de Contato');
+				continue;
+			}
+
+			if (!in_array($numIdTipoContatoDemandante, $arrIdsPermitidos, true)) {
+				$objInfraException->adicionarValidacao($strDemandante . ' com Tipo de Contato não permitido para o Grupo de Parametrização selecionado');
+			}
+		}
+	}
+
+	/**
+	 * Confere ao salvar os Demandantes de todos os documentos da Demanda contra as validações do Grupo de Parametrização.
+	 * Os Demandantes são os mesmos do grid da tela: Remetentes dos documentos externos e Interessados dos documentos internos.
+	 *
+	 * @param MdRiCadastroDTO $objDTO
+	 * @param InfraException $objInfraException
+	 * @return void
+	 */
+	private function _validarDadosDemandante(MdRiCadastroDTO $objDTO, InfraException $objInfraException): void
+	{
+		$numIdGrupoParam = $objDTO->isSetNumIdGrupoParam() ? (int)$objDTO->getNumIdGrupoParam() : 0;
+		$arrIdDocumento = $this->_listarIdDocumentosDemanda($objDTO);
+		if ($numIdGrupoParam <= 0 || count($arrIdDocumento) === 0) {
 			return;
+		}
+
+		$arrCodigosValidacao = $this->getArrCodigosValidacaoDemandante($numIdGrupoParam);
+		if (count($arrCodigosValidacao) === 0) {
+			return;
+		}
+
+		$arrIdContato = $this->_unirIdContatoDemandantes($this->_listarDemandantesPorDocumento($arrIdDocumento));
+		if (count($arrIdContato) === 0) {
+			return;
+		}
+
+		foreach ($this->montarMensagensDemandantes($arrIdContato, $arrCodigosValidacao, []) as $strMensagem) {
+			$objInfraException->adicionarValidacao($strMensagem);
+		}
+	}
+
+	/**
+	 * Documentos da Demanda: o principal, da coluna legada, e os da grid de documentos, sem repetir.
+	 *
+	 * @param MdRiCadastroDTO $objDTO
+	 * @return int[]
+	 */
+	private function _listarIdDocumentosDemanda(MdRiCadastroDTO $objDTO): array
+	{
+		$arrIdDocumento = $objDTO->isSetDblIdDocumento() ? [(int)$objDTO->getDblIdDocumento()] : [];
+		if ($objDTO->isSetArrMdRiRelCadastroDocumentoDTO() && is_array($objDTO->getArrMdRiRelCadastroDocumentoDTO())) {
+			foreach ($objDTO->getArrMdRiRelCadastroDocumentoDTO() as $objRelCadastroDocumentoDTO) {
+				$arrIdDocumento[] = (int)$objRelCadastroDocumentoDTO->getDblIdDocumento();
+			}
+		}
+
+		return array_values(array_unique(array_filter($arrIdDocumento, static fn(int $numId) => $numId > 0)));
+	}
+
+	/**
+	 * Demandantes de cada documento, na ordem dos documentos: Remetentes do documento externo e Interessados do
+	 * documento interno, em ordem de sequência. Consulta documentos e participantes uma vez cada, em lote.
+	 *
+	 * @param int[] $arrIdDocumento
+	 * @return array<int, array{bolExterno: bool, arrIdContato: int[]}> indexado pelo id do documento
+	 */
+	private function _listarDemandantesPorDocumento(array $arrIdDocumento): array
+	{
+		if (count($arrIdDocumento) === 0) {
+			return [];
+		}
+
+		$objDocumentoDTO = new DocumentoDTO();
+		$objDocumentoDTO->setDblIdDocumento($arrIdDocumento, InfraDTO::$OPER_IN);
+		$objDocumentoDTO->retDblIdDocumento();
+		$objDocumentoDTO->retStrStaProtocoloProtocolo();
+		$arrStaDocumento = [];
+		foreach ((new DocumentoRN())->listarRN0008($objDocumentoDTO) as $objDocumentoDTO) {
+			$arrStaDocumento[(int)$objDocumentoDTO->getDblIdDocumento()] = $objDocumentoDTO->getStrStaProtocoloProtocolo();
 		}
 
 		$objParticipanteDTO = new ParticipanteDTO();
-		$objParticipanteDTO->setDblIdProtocolo($numIdDocumento);
-		$objParticipanteDTO->setStrStaParticipacao(ParticipanteRN::$TP_REMETENTE);
-		$objParticipanteDTO->retTodos();
-		$arrObjParticipanteDTO = (new ParticipanteRN())->listarRN0189($objParticipanteDTO);
-		$objParticipanteDTO = is_array($arrObjParticipanteDTO) && count($arrObjParticipanteDTO) > 0 ? current($arrObjParticipanteDTO) : null;
-
-		if (!$objParticipanteDTO) {
-			$objInfraException->adicionarValidacao('Demandante (Remetente do Documento Externo) não identificado');
-			return;
+		$objParticipanteDTO->setDblIdProtocolo($arrIdDocumento, InfraDTO::$OPER_IN);
+		$objParticipanteDTO->setStrStaParticipacao([ParticipanteRN::$TP_REMETENTE, ParticipanteRN::$TP_INTERESSADO], InfraDTO::$OPER_IN);
+		$objParticipanteDTO->retDblIdProtocolo();
+		$objParticipanteDTO->retNumIdContato();
+		$objParticipanteDTO->retStrStaParticipacao();
+		$objParticipanteDTO->setOrdNumSequencia(InfraDTO::$TIPO_ORDENACAO_ASC);
+		$arrIdContatoPorDocumento = [];
+		foreach ((new ParticipanteRN())->listarRN0189($objParticipanteDTO) as $objParticipanteDTO) {
+			$arrIdContatoPorDocumento[(int)$objParticipanteDTO->getDblIdProtocolo()][$objParticipanteDTO->getStrStaParticipacao()][] = (int)$objParticipanteDTO->getNumIdContato();
 		}
 
-		$objContatoDTO = $this->_retornaContatoPorId($objParticipanteDTO->getNumIdContato());
-		if (!$objContatoDTO) {
-			$objInfraException->adicionarValidacao('Demandante (Remetente do Documento Externo) não encontrado');
-			return;
+		$arrDemandantesPorDocumento = [];
+		foreach ($arrIdDocumento as $numIdDocumento) {
+			$bolExterno = ($arrStaDocumento[$numIdDocumento] ?? null) === ProtocoloRN::$TP_DOCUMENTO_RECEBIDO;
+			$strStaParticipacao = $bolExterno ? ParticipanteRN::$TP_REMETENTE : ParticipanteRN::$TP_INTERESSADO;
+			$arrDemandantesPorDocumento[$numIdDocumento] = [
+				'bolExterno' => $bolExterno,
+				'arrIdContato' => $arrIdContatoPorDocumento[$numIdDocumento][$strStaParticipacao] ?? [],
+			];
 		}
 
-		$numIdTipoContatoDemandante = (int)$objContatoDTO->getNumIdTipoContato();
-		if ($numIdTipoContatoDemandante <= 0) {
-			$objInfraException->adicionarValidacao('Demandante (Remetente do Documento Externo) sem Tipo de Contato');
-			return;
+		return $arrDemandantesPorDocumento;
+	}
+
+	/**
+	 * União dos Demandantes dos documentos, na ordem dos documentos, sem repetir contato.
+	 *
+	 * @param array<int, array{bolExterno: bool, arrIdContato: int[]}> $arrDemandantesPorDocumento
+	 * @return int[]
+	 */
+	private function _unirIdContatoDemandantes(array $arrDemandantesPorDocumento): array
+	{
+		return array_values(array_unique(array_merge([], ...array_values(array_column($arrDemandantesPorDocumento, 'arrIdContato')))));
+	}
+
+	/**
+	 * Confere, no clique em Salvar, todos os Demandantes do grid contra as validações do Grupo de Parametrização da sessão.
+	 *
+	 * @param int[] $arrIdContato
+	 * @return string[] uma mensagem por Demandante com pendência
+	 */
+	protected function validarDemandantesConectado(array $arrIdContato): array
+	{
+		if (count($arrIdContato) === 0 || !SessaoSEI::getInstance()->isSetAtributo('md_ri_ctx_id_gp_param')) {
+			return [];
 		}
 
-		if (!in_array($numIdTipoContatoDemandante, $arrIdsPermitidos, true)) {
-			$objInfraException->adicionarValidacao('Demandante (Remetente do Documento Externo) com Tipo de Contato não permitido para o Grupo de Parametrização selecionado');
+		$numIdGrupoParam = (int)SessaoSEI::getInstance()->getAtributo('md_ri_ctx_id_gp_param');
+		$arrCodigosValidacao = $this->getArrCodigosValidacaoDemandante($numIdGrupoParam);
+		if (count($arrCodigosValidacao) === 0) {
+			return [];
 		}
+
+		return $this->montarMensagensDemandantes($arrIdContato, $arrCodigosValidacao, $this->getArrIdsTipoContatoDemandantePermitidos($numIdGrupoParam));
+	}
+
+	/**
+	 * Mensagens dos Demandantes que não atendem às validações, em ordem de nome, carregados em uma consulta.
+	 * Tipo de Contato fora dos permitidos gera só a mensagem do Tipo de Contato; lista de permitidos vazia dispensa essa conferência.
+	 *
+	 * @param int[] $arrIdContato
+	 * @param string[] $arrCodigosValidacao
+	 * @param int[] $arrIdsTipoContatoPermitidos
+	 * @return string[]
+	 */
+	private function montarMensagensDemandantes(array $arrIdContato, array $arrCodigosValidacao, array $arrIdsTipoContatoPermitidos): array
+	{
+		$objContatoDTO = new ContatoDTO();
+		$objContatoDTO->retTodos(true);
+		$objContatoDTO->setNumIdContato($arrIdContato, InfraDTO::$OPER_IN);
+		$objContatoDTO->setOrdStrNome(InfraDTO::$TIPO_ORDENACAO_ASC);
+
+		$arrMensagens = [];
+		foreach ((new ContatoRN())->listarRN0325($objContatoDTO) as $objContatoDemandanteDTO) {
+			$numIdTipoContato = (int)$objContatoDemandanteDTO->getNumIdTipoContato();
+			if (count($arrIdsTipoContatoPermitidos) > 0 && $numIdTipoContato > 0 && !in_array($numIdTipoContato, $arrIdsTipoContatoPermitidos, true)) {
+				$arrMensagens[] = 'O Tipo de Contato do Demandante (' . $objContatoDemandanteDTO->getStrNomeTipoContato() . ') não é permitido para este Tipo de Controle de Demanda.';
+				continue;
+			}
+
+			$arrPendencias = $this->listarPendenciasDemandante($objContatoDemandanteDTO, $arrCodigosValidacao);
+			if (count($arrPendencias) > 0) {
+				$arrMensagens[] = $this->montarMensagemPendenciasDemandante($objContatoDemandanteDTO, $arrPendencias);
+			}
+		}
+
+		return $arrMensagens;
 	}
 
 	protected function alterarControlado(MdRiCadastroDTO $objDTO)
@@ -596,6 +760,7 @@ class MdRiCadastroRN extends InfraRN
 			$this->_validarClassificacao($objDTO, $objInfraException);
 			$this->_validarUnidade($objDTO, $objInfraException);
 			$this->_validarTipoContatoDemandantePermitido($objDTO, $objInfraException);
+			$this->_validarDadosDemandante($objDTO, $objInfraException);
 			$this->_validarUnicidadeTipoControle($objDTO, $objInfraException);
 
 			// validação dupla no tamanho de caracteres do campo informações complementares
@@ -603,8 +768,18 @@ class MdRiCadastroRN extends InfraRN
 
 			$objInfraException->lancarValidacoes();
 
+			// A tela de Referencias grava cada Referencia na hora: o alterar so as substitui quando o DTO traz a lista
+			if ($objDTO->isSetArrMdRiRelCadastroTipoControleDTO() && $objDTO->getArrMdRiRelCadastroTipoControleDTO() !== null) {
+				$this->_excluirReferenciasPorCadastro((int)$objDTO->getNumIdMdRiCadastro());
+			}
+
 			$this->limparRelacionamentosDemandaExternaControlado($objDTO);
 			$this->_cadastrarRelacionamentos($objDTO);
+
+			// Autor, unidade e data de criacao sao do primeiro cadastro: a alteracao nao os troca
+			$objDTO->unSetNumIdUsuario();
+			$objDTO->unSetNumIdUnidade();
+			$objDTO->unSetDthDataCriacao();
 
 			$objBD = new MdRiCadastroBD($this->getObjInfraIBanco());
 			return $objBD->alterar($objDTO);
@@ -620,8 +795,6 @@ class MdRiCadastroRN extends InfraRN
 			SessaoSEI::getInstance()->validarAuditarPermissao('md_ri_cadastro_excluir', __METHOD__, $arrObjDTO);
 			$objBD = new MdRiCadastroBD($this->getObjInfraIBanco());
 
-			$this->_excluirRelacionamentosLegadosPorCadastro(InfraArray::converterArrInfraDTO($arrObjDTO, 'IdMdRiCadastro'));
-
 			foreach ($arrObjDTO as $objDTO) {
 				$objBD->excluir($objDTO);
 			}
@@ -631,50 +804,9 @@ class MdRiCadastroRN extends InfraRN
 		}
 	}
 
-	/**
-	 * Vinculos legados de UF, Cidade e Localidade: a alteracao os preserva, mas a FK impede excluir o cadastro com eles.
-	 * TODO: [3.1.0] Remover esta funcao e a chamada em excluirControlado na exclusao das tabelas legadas md_ri_rel_cad_uf, md_ri_rel_cad_cidade e md_ri_rel_cad_localidade.
-	 *
-	 * @param int[] $arrIdMdRiCadastro
-	 * @return void
-	 */
-	private function _excluirRelacionamentosLegadosPorCadastro(array $arrIdMdRiCadastro): void
-	{
-		$objBanco = $this->getObjInfraIBanco();
-
-		$objUfDTO = new MdRiRelCadastroUfDTO();
-		$objUfDTO->retNumIdMdRiCadastro();
-		$objUfDTO->retNumIdUf();
-
-		$objCidadeDTO = new MdRiRelCadastroCidadeDTO();
-		$objCidadeDTO->retNumIdMdRiCadastro();
-		$objCidadeDTO->retNumIdCidade();
-
-		// A PK do DTO nao tem a localidade: um DELETE por (cadastro, cidade) ja remove todas as localidades do par
-		$objLocalidadeDTO = new MdRiRelCadastroLocalidadeDTO();
-		$objLocalidadeDTO->setDistinct(true);
-		$objLocalidadeDTO->retNumIdMdRiCadastro();
-		$objLocalidadeDTO->retNumIdCidade();
-
-		$arrLegados = [
-			[$objUfDTO, new MdRiRelCadastroUfBD($objBanco)],
-			[$objCidadeDTO, new MdRiRelCadastroCidadeBD($objBanco)],
-			[$objLocalidadeDTO, new MdRiRelCadastroLocalidadeBD($objBanco)],
-		];
-
-		foreach ($arrLegados as [$objFiltroDTO, $objLegadoBD]) {
-			$objFiltroDTO->setNumIdMdRiCadastro($arrIdMdRiCadastro, InfraDTO::$OPER_IN);
-			foreach ($objLegadoBD->listar($objFiltroDTO) as $objLegadoDTO) {
-				$objLegadoBD->excluir($objLegadoDTO);
-			}
-		}
-	}
-
 	protected function limparRelacionamentosDemandaExternaControlado(MdRiCadastroDTO $objDTO): void
 	{
 		$numIdCadastro = (int)$objDTO->getNumIdMdRiCadastro();
-
-		// Legado: não apaga md_ri_rel_cad_uf/md_ri_rel_cad_cidade
 
 		// Excluindo Relacionamentos da Demanda Externa e Documento
 		$objRelDTO = new MdRiRelCadastroDocumentoDTO();
@@ -700,11 +832,6 @@ class MdRiCadastroRN extends InfraRN
 		$objRelRN = new MdRiRelCadastroUnidadeRN();
 		$this->_excluirRelDemandaExterna($objRelDTO, $objRelRN, $numIdCadastro);
 
-		//Excluindo Relacionamentos da Demanda Externa e Tipo de Controle
-		$objRelDTO = new MdRiRelCadastroTipoControleDTO();
-		$objRelRN = new MdRiRelCadastroTipoControleRN();
-		$this->_excluirRelDemandaExterna($objRelDTO, $objRelRN, $numIdCadastro);
-
 		//Excluindo Relacionamentos da Demanda Externa e Tipo de Processo
 		$objRelDTO = new MdRiRelCadastroTipoProcessoDTO();
 		$objRelRN = new MdRiRelCadastroTipoProcessoRN();
@@ -715,21 +842,23 @@ class MdRiCadastroRN extends InfraRN
 		$objRelRN = new MdRiRelCadastroLocalRN();
 		$this->_excluirRelDemandaExterna($objRelDTO, $objRelRN, $numIdCadastro);
 
-		// Legado: não apaga md_ri_rel_cad_localidade
-
 		// Informações Adicionais (novo modelo): precisa limpar antes do md_ri_cadastro
 		try {
 			MdRiCadInfoAddRegistroRN::getInstance()->excluirPorCadastro($numIdCadastro);
 		} catch (Exception $objExceptionInfoAdd) {
 			// Ignora para manter compatibilidade em instalações sem as tabelas
 		}
+	}
 
-		// Controle sobre a Demanda (novo): limpar demandas e relacionamentos
-		try {
-			MdRiCtrlDemandaRN::getInstance()->excluirPorCadastro($numIdCadastro);
-		} catch (Exception $objExceptionCtrlDem) {
-			// Ignora para manter compatibilidade em instalações sem as tabelas
-		}
+	/**
+	 * Apaga as Referencias do cadastro. Fica fora da limpeza do alterar, que preserva as Referencias.
+	 *
+	 * @param int $numIdCadastro
+	 * @return void
+	 */
+	private function _excluirReferenciasPorCadastro(int $numIdCadastro): void
+	{
+		$this->_excluirRelDemandaExterna(new MdRiRelCadastroTipoControleDTO(), new MdRiRelCadastroTipoControleRN(), $numIdCadastro);
 	}
 
 	private function _excluirRelDemandaExterna($objDTO, $objRN, int $numIdCadastro): void
@@ -754,161 +883,168 @@ class MdRiCadastroRN extends InfraRN
 	}
 
 
-	protected function preencherDadosDemandanteConectado(array $arrDados)
+	/**
+	 * Demandantes do grid do Cadastro: união dos Remetentes dos documentos externos e dos Interessados dos documentos
+	 * internos, na ordem dos documentos, sem repetir contato.
+	 *
+	 * @param array $arrDados [0] id do documento ou lista de ids; [1] true para saída em HTML
+	 * @return array lista de demandantes; com Tipo de Contato nao permitido, ['msgErro' => uma mensagem por demandante, 'demandantes' => os permitidos]
+	 */
+	protected function preencherDadosDemandanteConectado(array $arrDados): array
 	{
-		$strTipoContato = $strPj = $strNomeContato = $strUfContato = $strCidadeContato = '';
-		$arrIdMain = (isset($arrDados[0]) && is_array($arrDados[0])) ? $arrDados[0] : null;
-		$numIdMain = (isset($arrDados[0]) && !is_array($arrDados[0])) ? (int)$arrDados[0] : 0;
+		$arrIdDocumento = array_values(array_unique(array_filter(array_map('intval', (array)($arrDados[0] ?? [])), static fn(int $numId) => $numId > 0)));
 		$bolHtml = isset($arrDados[1]) ? (bool)$arrDados[1] : false;
-		$bolValidarDadosDemandante = isset($arrDados[2]) ? (bool)$arrDados[2] : false;
 
-		$objParticipanteDTO = new ParticipanteDTO();
-		$objParticipanteRN = new ParticipanteRN();
-		$bolDocumentoExterno = !is_array($arrIdMain) ? $this->_documentoEhExternoPorId($numIdMain) : true;
-		if (is_array($arrIdMain) && isset($arrIdMain[0])) {
-			$objParticipanteDTO->setNumIdContato((int)$arrIdMain[0]);
-		} else {
-			$objParticipanteDTO->setDblIdProtocolo($numIdMain);
+		if (count($arrIdDocumento) === 0) {
+			return [];
 		}
 
-		// valida se o documento é externo para buscar o remetente ou se é interno para buscar o interessado (que pode ser o mesmo remetente ou outro participante)
-		if ($bolDocumentoExterno) {
-			$objParticipanteDTO->setStrStaParticipacao(ParticipanteRN::$TP_REMETENTE);
-		} else {
-			$objParticipanteDTO->setStrStaParticipacao(ParticipanteRN::$TP_INTERESSADO);
+		$arrIdContato = $this->_unirIdContatoDemandantes($this->_listarDemandantesPorDocumento($arrIdDocumento));
+
+		if (count($arrIdContato) === 0) {
+			return [];
 		}
 
-		$objParticipanteDTO->retTodos();
-		$arrObjParticipanteDTO = $objParticipanteRN->listarRN0189($objParticipanteDTO);
-		$objParticipantesDTO = is_array($arrObjParticipanteDTO) ? $arrObjParticipanteDTO : null;
-		if (!$objParticipantesDTO) {
-			if (!$bolDocumentoExterno) {
-				return [];
-			}
-			return null;
-		}		
+		$objContatoDTO = new ContatoDTO();
+		$objContatoDTO->setNumIdContato(array_values($arrIdContato), InfraDTO::$OPER_IN);
+		$objContatoDTO->retTodos(true);
+		$arrObjContatoDTO = InfraArray::indexarArrInfraDTO((new ContatoRN())->listarRN0325($objContatoDTO), 'IdContato');
 
 		$numIdGrupoParam = 0;
 		if (SessaoSEI::getInstance()->isSetAtributo('md_ri_ctx_id_gp_param')) {
 			$numIdGrupoParam = (int)SessaoSEI::getInstance()->getAtributo('md_ri_ctx_id_gp_param');
 		}
 
-		$arrCodigosValidacao = [];
 		$arrIdsPermitidos = [];
 		if ($numIdGrupoParam > 0) {
 			$arrIdsPermitidos = $this->getArrIdsTipoContatoDemandantePermitidos($numIdGrupoParam);
-
-			if ($bolValidarDadosDemandante) {
-				$arrCodigosValidacao = $this->getArrCodigosValidacaoDemandante($numIdGrupoParam);
-				if (!is_array($arrCodigosValidacao) || count($arrCodigosValidacao) === 0) {
-					return array(false, '');
-				}
-			}
 		}
 
+		$fnFormatar = static fn($strValor) => $bolHtml ? utf8_encode(htmlentities((string)$strValor)) : $strValor;
+
 		$arrRetorno = [];
-		foreach ($objParticipantesDTO as $key => $objParticipanteDTO) {
-			$objContatoDTO = $this->_retornaContatoPorId($objParticipanteDTO->getNumIdContato());
-			if (!$objContatoDTO) {
-				return null;
+		$arrMensagens = [];
+		foreach ($arrIdContato as $numIdContato) {
+			if (!isset($arrObjContatoDTO[$numIdContato])) {
+				continue;
 			}
+			$objContatoDTO = $arrObjContatoDTO[$numIdContato];
 
 			if (is_array($arrIdsPermitidos) && count($arrIdsPermitidos) > 0) {
 				$numIdTipoContatoDemandante = (int)$objContatoDTO->getNumIdTipoContato();
 				if ($numIdTipoContatoDemandante > 0 && !in_array($numIdTipoContatoDemandante, $arrIdsPermitidos, true)) {
-					$strMsg = 'O Demandante (Remetente do Documento Externo) possui Tipo de Contato não permitido para o Grupo de Parametrização selecionado';
-					if ($bolValidarDadosDemandante) {
-						return array(true, $strMsg);
-					}
-					return ['msgErro' => $strMsg];
+					$strMsg = 'O Tipo de Contato do Demandante "' . $objContatoDTO->getStrNome() . '" (' . $objContatoDTO->getStrNomeTipoContato() . ') não é permitido para este Tipo de Controle de Demanda.';
+					// Um demandante nao permitido nao esconde os demais do grid
+					$arrMensagens[] = $strMsg;
+					continue;
 				}
 			}
 
-			$strSinEnderecoAssociado = (string)$objContatoDTO->getStrSinEnderecoAssociado();
-			$strCidadeContato = ($strSinEnderecoAssociado === 'N') ? $objContatoDTO->getStrNomeCidade() : $objContatoDTO->getStrNomeCidadeContatoAssociado();
-			$strUfContato = ($strSinEnderecoAssociado === 'N') ? $objContatoDTO->getStrSiglaUf() : $objContatoDTO->getStrSiglaUfContatoAssociado();
-			$nomeTipoContato = $objContatoDTO->getStrNomeTipoContato();
+			$bolEnderecoProprio = (string)$objContatoDTO->getStrSinEnderecoAssociado() === 'N';
+			$strCidadeContato = $bolEnderecoProprio ? $objContatoDTO->getStrNomeCidade() : $objContatoDTO->getStrNomeCidadeContatoAssociado();
+			$strUfContato = $bolEnderecoProprio ? $objContatoDTO->getStrSiglaUf() : $objContatoDTO->getStrSiglaUfContatoAssociado();
 
-			$strNomeContato = $bolHtml ? utf8_encode(htmlentities($objContatoDTO->getStrNome())) : $objContatoDTO->getStrNome();
-			$strCidadeContato = $bolHtml ? utf8_encode(htmlentities($strCidadeContato)) : $strCidadeContato;
-			$strUfContato = $bolHtml ? utf8_encode(htmlentities($strUfContato)) : $strUfContato;
-			
-			if ($objContatoDTO && (!is_null($objContatoDTO->getNumIdContatoAssociado())) && $objContatoDTO->getNumIdContato() != $objContatoDTO->getNumIdContatoAssociado()) {
-				$strPj = $bolHtml ? utf8_encode(htmlentities($objContatoDTO->getStrNomeContatoAssociado())) : $objContatoDTO->getStrNomeContatoAssociado();
-			}
-			
-			$strTipoContato = $bolHtml ? utf8_encode(htmlentities($nomeTipoContato)) : $nomeTipoContato;
-			$arrRetorno[$key] = array('idContato' => $objContatoDTO->getNumIdContato(), 'tipoContato' => $strTipoContato, 'PJ' => $strPj, 'nomeContato' => $strNomeContato, 'ufContato' => $strUfContato, 'municipioContato' => $strCidadeContato);
-			
-			if ($bolValidarDadosDemandante) {
-				
-				$arrPendencias = [];
-				foreach ($arrCodigosValidacao as $strCodigoValidacao) {
-					switch ($strCodigoValidacao) {
-						case MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_NATUREZA_PESSOA_JURIDICA:
-							if ((string)$objContatoDTO->getStrStaNatureza() !== ContatoRN::$TN_PESSOA_JURIDICA) {
-								$arrPendencias[] = MdRiGrupoParamRegraDTO::LABEL_VALIDACAO[$strCodigoValidacao] ?? 'Natureza do Contato Pessoa Jurídica';
-							}
-							break;
-
-						case MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_ENDERECO_COMPLETO:
-							$strEndereco = ($strSinEnderecoAssociado === 'N') ? (string) $objContatoDTO->getStrEndereco() : (string)$objContatoDTO->getStrEnderecoContatoAssociado();
-							$strBairro = ($strSinEnderecoAssociado === 'N') ? (string) $objContatoDTO->getStrBairro() : (string)$objContatoDTO->getStrBairroContatoAssociado();
-							$strUf = ($strSinEnderecoAssociado === 'N') ? (string) $objContatoDTO->getStrSiglaUf() : (string)$objContatoDTO->getStrSiglaUfContatoAssociado();
-							$strCidade = (string) $strCidadeContato;
-							$strCep = ($strSinEnderecoAssociado === 'N') ? (string) $objContatoDTO->getStrCep() : (string)$objContatoDTO->getStrCepContatoAssociado();
-							if (InfraString::isBolVazia($strEndereco) || InfraString::isBolVazia($strBairro) || InfraString::isBolVazia($strUf) || InfraString::isBolVazia($strCidade) || InfraString::isBolVazia($strCep)) {
-								$arrPendencias[] = MdRiGrupoParamRegraDTO::LABEL_VALIDACAO[$strCodigoValidacao] ?? 'Endereço completo';
-							}
-							break;
-
-						case MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_PESSOA_JURIDICA_ASSOCIADA:
-							if ((string)$objContatoDTO->getStrStaNatureza() !== ContatoRN::$TN_PESSOA_JURIDICA) {
-								if (is_null($objContatoDTO->getNumIdContatoAssociado()) || (int)$objContatoDTO->getNumIdContatoAssociado() <= 0 || InfraString::isBolVazia((string)$objContatoDTO->getStrNomeContatoAssociado())) {
-									$arrPendencias[] = MdRiGrupoParamRegraDTO::LABEL_VALIDACAO[$strCodigoValidacao] ?? 'Pessoa Jurídica associada';
-								}
-							}
-							break;
-
-						case MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_CARGO:
-							if ((string)$objContatoDTO->getStrStaNatureza() !== ContatoRN::$TN_PESSOA_JURIDICA) {
-								if (is_null($objContatoDTO->getNumIdCargo()) || (int)$objContatoDTO->getNumIdCargo() <= 0) {
-									$arrPendencias[] = MdRiGrupoParamRegraDTO::LABEL_VALIDACAO[$strCodigoValidacao] ?? 'Cargo';
-								}
-							}
-							break;
-					}
-				}
-
-				$arrPendencias = array_values(array_unique($arrPendencias));
-				if (count($arrPendencias) === 0) {
-					return array(false, '');
-				}
-
-				$strMsgPadrao = "O Demandante (Remetente do Documento Externo) está com dados cadastrais incompletos. Antes, na seção Demandante é necessário acessar a ação 'Consultar/Alterar Dados do Demandante' para regularizar o cadastro\n\nDados incompletos:\n";
-				foreach ($arrPendencias as $strPendencia) {
-					$strMsgPadrao .= "- " . $strPendencia . "\n";
-				}
-
-				return array(true, $strMsgPadrao);
+			$strPj = '';
+			if (!is_null($objContatoDTO->getNumIdContatoAssociado()) && $objContatoDTO->getNumIdContato() != $objContatoDTO->getNumIdContatoAssociado()) {
+				$strPj = $fnFormatar($objContatoDTO->getStrNomeContatoAssociado());
 			}
 
-			$strUrl = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=contato_alterar&id_contato=' . $arrRetorno[$key]['idContato']);
-			$arrRetorno[$key]['urlDemandante'] = htmlentities($strUrl);
+			$strUrl = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=contato_alterar&id_contato=' . $objContatoDTO->getNumIdContato());
+			$arrRetorno[] = [
+				'idContato' => $objContatoDTO->getNumIdContato(),
+				'tipoContato' => $fnFormatar($objContatoDTO->getStrNomeTipoContato()),
+				'PJ' => $strPj,
+				'nomeContato' => $fnFormatar($objContatoDTO->getStrNome()),
+				'ufContato' => $fnFormatar($strUfContato),
+				'municipioContato' => $fnFormatar($strCidadeContato),
+				'urlDemandante' => htmlentities($strUrl),
+			];
+		}
+
+		if (count($arrMensagens) > 0) {
+			return ['msgErro' => implode("\n", $arrMensagens), 'demandantes' => $arrRetorno];
 		}
 
 		return $arrRetorno;
 	}
 
-	private function _retornaContatoPorId(int $numIdContato)
+	/**
+	 * Lista as pendências do cadastro do Demandante para as validações marcadas no Tipo de Controle de Demanda.
+	 * Natureza Pessoa Jurídica aceita Pessoa Física associada a uma Pessoa Jurídica.
+	 *
+	 * @param ContatoDTO $objContatoDTO
+	 * @param string[] $arrCodigosValidacao
+	 * @return string[]
+	 */
+	private function listarPendenciasDemandante(ContatoDTO $objContatoDTO, array $arrCodigosValidacao): array
 	{
-		$objContatoDTO = new ContatoDTO();
-		$objContatoRN  = new ContatoRN();
-		$objContatoDTO->setNumIdContato($numIdContato);
-		$objContatoDTO->retTodos(true);
-		$objContatoDTO = $objContatoRN->consultarRN0324($objContatoDTO);
+		$bolPessoaJuridica = (string)$objContatoDTO->getStrStaNatureza() === ContatoRN::$TN_PESSOA_JURIDICA;
+		// Contato sem associação tem o próprio id como contato associado.
+		$numIdContatoAssociado = (int)$objContatoDTO->getNumIdContatoAssociado();
+		$bolPossuiPjAssociada = $numIdContatoAssociado > 0
+			&& $numIdContatoAssociado !== (int)$objContatoDTO->getNumIdContato()
+			&& (string)$objContatoDTO->getStrStaNaturezaContatoAssociado() === ContatoRN::$TN_PESSOA_JURIDICA;
+		$bolPessoaFisicaSemPj = !$bolPessoaJuridica && !$bolPossuiPjAssociada;
 
-		return $objContatoDTO;
+		$arrPendencias = [];
+		if ($bolPessoaFisicaSemPj && in_array(MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_NATUREZA_PESSOA_JURIDICA, $arrCodigosValidacao, true)) {
+			$arrPendencias[] = 'A Natureza do Contato deve ser Pessoa Jurídica ou Pessoa Física associada a uma Pessoa Jurídica.';
+		} elseif ($bolPessoaFisicaSemPj && in_array(MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_PESSOA_JURIDICA_ASSOCIADA, $arrCodigosValidacao, true)) {
+			$arrPendencias[] = 'Pessoa Jurídica associada não informada.';
+		}
+
+		if (in_array(MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_ENDERECO_COMPLETO, $arrCodigosValidacao, true)) {
+			$arrCamposFaltantes = $this->listarCamposEnderecoFaltantes($objContatoDTO);
+			$numCamposFaltantes = count($arrCamposFaltantes);
+			if ($numCamposFaltantes > 0) {
+				$strUltimoCampo = array_pop($arrCamposFaltantes);
+				$strCampos = $numCamposFaltantes === 1 ? $strUltimoCampo : implode(', ', $arrCamposFaltantes) . ' e ' . $strUltimoCampo;
+				$arrPendencias[] = 'Endereço incompleto: ' . ($numCamposFaltantes === 1 ? 'falta ' : 'faltam ') . $strCampos . '.';
+			}
+		}
+
+		if (!$bolPessoaJuridica && (int)$objContatoDTO->getNumIdCargo() <= 0 && in_array(MdRiGrupoParamRegraDTO::VALIDACAO_DEMANDANTE_CARGO, $arrCodigosValidacao, true)) {
+			$arrPendencias[] = 'Cargo não informado.';
+		}
+
+		return $arrPendencias;
+	}
+
+	/**
+	 * Mensagem de cadastro incompleto ou incorreto do Demandante, com o nome do contato e uma linha por pendência.
+	 *
+	 * @param ContatoDTO $objContatoDTO
+	 * @param string[] $arrPendencias
+	 * @return string
+	 */
+	private function montarMensagemPendenciasDemandante(ContatoDTO $objContatoDTO, array $arrPendencias): string
+	{
+		$strMsg = 'O cadastro do Demandante "' . $objContatoDTO->getStrNome() . "\" está incompleto ou incorreto. Na seção Demandante, use a ação 'Consultar/Alterar Dados do Demandante' para corrigir o cadastro e depois salve novamente.\n\nPendências:\n";
+		foreach ($arrPendencias as $strPendencia) {
+			$strMsg .= '- ' . $strPendencia . "\n";
+		}
+
+		return $strMsg;
+	}
+
+	/**
+	 * Rótulos, como na tela de contato do SEI, dos campos de endereço vazios do Demandante.
+	 *
+	 * @param ContatoDTO $objContatoDTO
+	 * @return string[]
+	 */
+	private function listarCamposEnderecoFaltantes(ContatoDTO $objContatoDTO): array
+	{
+		$bolEnderecoProprio = (string)$objContatoDTO->getStrSinEnderecoAssociado() === 'N';
+		$arrCampos = [
+			'Endereço' => $bolEnderecoProprio ? $objContatoDTO->getStrEndereco() : $objContatoDTO->getStrEnderecoContatoAssociado(),
+			'Bairro' => $bolEnderecoProprio ? $objContatoDTO->getStrBairro() : $objContatoDTO->getStrBairroContatoAssociado(),
+			'Estado' => $bolEnderecoProprio ? $objContatoDTO->getStrSiglaUf() : $objContatoDTO->getStrSiglaUfContatoAssociado(),
+			'Cidade' => $bolEnderecoProprio ? $objContatoDTO->getStrNomeCidade() : $objContatoDTO->getStrNomeCidadeContatoAssociado(),
+			'CEP' => $bolEnderecoProprio ? $objContatoDTO->getStrCep() : $objContatoDTO->getStrCepContatoAssociado(),
+		];
+
+		return array_keys(array_filter($arrCampos, static fn($strValor) => InfraString::isBolVazia((string)$strValor)));
 	}
 
 	private function _retornaTipoContatoPorId(int $numIdTipoContato)
@@ -919,30 +1055,6 @@ class MdRiCadastroRN extends InfraRN
 		$objTipoContatoDTO->retTodos(true);
 		return $objTipoContatoRN->consultarRN0336($objTipoContatoDTO);
 
-	}
-
-	private function _documentoPrincipalEhExterno(MdRiCadastroDTO $objDTO): bool
-	{
-		if (!$objDTO->isSetDblIdDocumento()) {
-			return false;
-		}
-
-		return $this->_documentoEhExternoPorId((int)$objDTO->getDblIdDocumento());
-	}
-
-	private function _documentoEhExternoPorId(int $numIdDocumento): bool
-	{
-		if ($numIdDocumento <= 0) {
-			return false;
-		}
-
-		$objDocumentoDTO = new DocumentoDTO();
-		$objDocumentoDTO->setDblIdDocumento($numIdDocumento);
-		$objDocumentoDTO->retStrStaProtocoloProtocolo();
-		$objDocumentoRN = new DocumentoRN();
-		$objDocumentoDTO = $objDocumentoRN->consultarRN0005($objDocumentoDTO);
-
-		return $objDocumentoDTO instanceof DocumentoDTO && $objDocumentoDTO->getStrStaProtocoloProtocolo() === ProtocoloRN::$TP_DOCUMENTO_RECEBIDO;
 	}
 
 	protected function possuiVinculoCadastroRIConectado(array $arrDados)
@@ -973,23 +1085,18 @@ class MdRiCadastroRN extends InfraRN
 
 	protected function verificarVinculosDocumentoConectado(array $arrDados)
 	{
-		$objMdRiReitDocRN = new MdRiRelReiteracaoDocumentoRN();
 		$objMdRiRespostaRN = new MdRiRespostaRN();
-		$objMdRiReitRespRN = new MdRiRespostaReiteracaoRN();
 
 		$strMsg = '';
 		$strMsg = $this->possuiVinculoCadastroRIConectado($arrDados) ? 'Cadastro' : '';
-		$strMsg = ($strMsg == '' && ($objMdRiRespostaRN->possuiVinculoResposta($arrDados) || $objMdRiReitRespRN->possuiVinculoReiteracaoResposta($arrDados))) ? 'Resposta' : $strMsg;
-		$strMsg = ($strMsg == '' && $objMdRiReitDocRN->possuiVinculoReiteracao($arrDados)) ? 'Solicitação' : $strMsg;
+		$strMsg = ($strMsg == '' && $objMdRiRespostaRN->possuiVinculoResposta($arrDados)) ? 'Resposta' : $strMsg;
 
 		return $strMsg;
 	}
 
 	protected function possuiVinculosProcessoConectado(array $arrDados)
 	{
-		$objMdRiReitDocRN = new MdRiRelReiteracaoDocumentoRN();
 		$objMdRiRespostaRN = new MdRiRespostaRN();
-		$objMdRiReitRespRN = new MdRiRespostaReiteracaoRN();
 		$numIdProcedimento = isset($arrDados[2]) ? (int)$arrDados[2] : 0;
 
 		$strInitMsg = 'Não é permitido realizar a anexação do processo informado, pois ele está registrado como ';
@@ -1004,25 +1111,15 @@ class MdRiCadastroRN extends InfraRN
 			$arrObjMdRiCadDTO = $this->listarConectado($objMdRiCadDTO);
 
 			$bolPossuiResp = false;
-			$bolPossuiReit = false;
 
 			foreach ((array)$arrObjMdRiCadDTO as $objCadDTO) {
 				$arrDadosCad = array(null, (int)$objCadDTO->getNumIdMdRiCadastro(), null);
 
 				$bolPossuiResp = $bolPossuiResp || $objMdRiRespostaRN->possuiVinculoResposta($arrDadosCad);
-				$bolPossuiReit = $bolPossuiReit || $objMdRiReitDocRN->possuiVinculoReiteracao($arrDadosCad);
 			}
 
-			if ($bolPossuiResp && !$bolPossuiReit) {
+			if ($bolPossuiResp) {
 				$strMsg .= ' e Resposta';
-			}
-
-			if ($bolPossuiReit && !$bolPossuiResp) {
-				$strMsg .= ' e Solicitação';
-			}
-
-			if ($bolPossuiReit && $bolPossuiResp) {
-				$strMsg .= ', Resposta e Solicitação';
 			}
 
 			$strMsg .= ' do Controle de Demandas correspondente\n\nCaso seja de fato necessário anexar o processo, antes deve remover o registro correspondente no âmbito do Controle de Demandas';
@@ -1068,6 +1165,10 @@ class MdRiCadastroRN extends InfraRN
 			$objInfraException->lancarValidacoes();
 		}
 
+		// A alteração preserva os itens do Controle sobre a Demanda; só a exclusão do cadastro os remove
+		MdRiCtrlDemandaRN::getInstance()->excluirPorCadastro($numIdMdRiCadastro);
+		$this->_excluirReferenciasPorCadastro($numIdMdRiCadastro);
+
 		$this->limparRelacionamentosDemandaExternaControlado($objMdRiCadastroDTO);
 
 		$this->excluirControlado(array($objMdRiCadastroDTO));
@@ -1112,11 +1213,12 @@ class MdRiCadastroRN extends InfraRN
 		}
 
 		try {
-			$this->_excluirRespostasReiteracaoPorCadastro($numIdMdRiCadastro);
+			// TODO: remover na 3.2.0 a limpeza das Solicitacoes antigas (ADR-RI-005).
+			(new MdRiSolicitacaoLegadaRN())->excluirPorCadastro($numIdMdRiCadastro);
 			$this->_excluirRespostasPorCadastro($numIdMdRiCadastro);
-			$this->_excluirReiteracoesPorCadastro($numIdMdRiCadastro);
 			$this->_excluirControleDemandaPorCadastro($numIdMdRiCadastro);
 			$this->_excluirInfoAddPorCadastro($numIdMdRiCadastro);
+			$this->_excluirReferenciasPorCadastro($numIdMdRiCadastro);
 			$this->limparRelacionamentosDemandaExternaControlado($objMdRiCadastroDTO);
 			$this->excluirControlado([$objMdRiCadastroDTO]);
 		} catch (Exception $objException) {
@@ -1170,25 +1272,6 @@ class MdRiCadastroRN extends InfraRN
 	}
 
 	/**
-	 * Exclui as respostas de solicitação vinculadas ao cadastro
-	 *
-	 * @param int $numIdMdRiCadastro
-	 * @return void
-	 */
-	private function _excluirRespostasReiteracaoPorCadastro(int $numIdMdRiCadastro): void
-	{
-		$objRespostaReiteracaoRN = new MdRiRespostaReiteracaoRN();
-		$objRespostaReiteracaoDTO = new MdRiRespostaReiteracaoDTO();
-		$objRespostaReiteracaoDTO->setNumIdMdRiCadastro($numIdMdRiCadastro);
-		$objRespostaReiteracaoDTO->retTodos();
-		$arrObjRespostaReiteracaoDTO = $objRespostaReiteracaoRN->listar($objRespostaReiteracaoDTO);
-
-		if (is_array($arrObjRespostaReiteracaoDTO) && count($arrObjRespostaReiteracaoDTO) > 0) {
-			$objRespostaReiteracaoRN->excluir($arrObjRespostaReiteracaoDTO);
-		}
-	}
-
-	/**
 	 * Exclui as respostas vinculadas ao cadastro
 	 *
 	 * @param int $numIdMdRiCadastro
@@ -1204,42 +1287,6 @@ class MdRiCadastroRN extends InfraRN
 
 		if (is_array($arrObjRespostaDTO) && count($arrObjRespostaDTO) > 0) {
 			$objRespostaRN->excluir($arrObjRespostaDTO);
-		}
-	}
-
-	/**
-	 * Exclui as solicitações e suas unidades vinculadas ao cadastro
-	 *
-	 * @param int $numIdMdRiCadastro
-	 * @return void
-	 */
-	private function _excluirReiteracoesPorCadastro(int $numIdMdRiCadastro): void
-	{
-		$objReiteracaoRN = new MdRiRelReiteracaoDocumentoRN();
-		$objReiteracaoDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReiteracaoDTO->setNumIdMdRiCadastro($numIdMdRiCadastro);
-		$objReiteracaoDTO->retTodos();
-		$arrObjReiteracaoDTO = $objReiteracaoRN->listar($objReiteracaoDTO);
-
-		if (!is_array($arrObjReiteracaoDTO) || count($arrObjReiteracaoDTO) === 0) {
-			return;
-		}
-
-		$objReiteracaoUnidadeRN = new MdRiRelReiteracaoUnidadeRN();
-		foreach ($arrObjReiteracaoDTO as $objReiteracaoItemDTO) {
-			if (!($objReiteracaoItemDTO instanceof MdRiRelReiteracaoDocumentoDTO)) {
-				continue;
-			}
-
-			$numIdRelReitDoc = (int)$objReiteracaoItemDTO->getNumIdRelReitDoc();
-			if ($numIdRelReitDoc > 0) {
-				$objReiteracaoUnidadeRN->excluirUnidadesReitDoc($numIdRelReitDoc);
-			}
-
-			$objReiteracaoExcluirDTO = new MdRiRelReiteracaoDocumentoDTO();
-			$objReiteracaoExcluirDTO->setNumIdRelReitDoc($numIdRelReitDoc);
-			$objReiteracaoExcluirDTO->retTodos();
-			$objReiteracaoRN->excluir($objReiteracaoExcluirDTO);
 		}
 	}
 
@@ -1356,22 +1403,13 @@ class MdRiCadastroRN extends InfraRN
 
 	protected function possuiVinculosRIConectado(array $arrDados): string
 	{
-		$objMdRiReitDocRN = new MdRiRelReiteracaoDocumentoRN();
 		$objMdRiRespostaRN = new MdRiRespostaRN();
-		$objMdRiReitRespRN = new MdRiRespostaReiteracaoRN();
 
 		$strMsg = '';
 
 		if ($objMdRiRespostaRN->possuiVinculoResposta($arrDados)) {
 			$strMsg .= "Não é possível remover, pois a Demanda já foi respondida\n\n";
-			$strMsg .= "Caso seja de fato necessário remover a Demanda, antes deve remover as respostas as demandas existentes na tela de \"Controle de Demandas - Respostas\"";
-		}
-
-		if ($strMsg === '') {
-			if ($objMdRiReitRespRN->possuiVinculoReiteracaoResposta($arrDados) || $objMdRiReitDocRN->possuiVinculoReiteracao($arrDados)) {
-				$strMsg .= "Não é possível remover, pois a Demanda possui solicitações vinculadas\n\n";
-				$strMsg .= "Caso seja de fato necessário remover a Demanda, antes deve remover as solicitações existentes na tela de \"Controle de Demandas - Solicitações\"";
-			}
+			$strMsg .= "Caso seja de fato necessário remover a Demanda, antes deve remover as respostas existentes no fieldset \"Respostas à Demanda\" da tela \"Controle de Demandas - Cadastro\"";
 		}
 
 		return $strMsg;
@@ -1421,174 +1459,6 @@ class MdRiCadastroRN extends InfraRN
 		return $strStatus;
 	}
 
-	/* Considera somente resposta de mérito */
-	protected function verificaSeTodasReiteracaoPossuemResposta()
-	{
-	}
-
-	private function _getReiteracoesDemanda(int $numIdDemanda)
-	{
-		// Verifica se esse cadastro possui solicitações
-		$objReitDocRN  = new MdRiRelReiteracaoDocumentoRN();
-		$objReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitDocDTO->setNumIdMdRiCadastro($numIdDemanda);
-		$objReitDocDTO->retNumIdRelReitDoc();
-		$numQtd = (int)$objReitDocRN->contar($objReitDocDTO);
-
-		// Se possui solicitações
-		if ($numQtd > 0) {
-			// Busca todas as respostas dessas solicitações
-			$objLista = $objReitDocRN->listar($objReitDocDTO);
-			$arrIdsReitDoc = array_unique(InfraArray::converterArrInfraDTO($objLista, 'IdRelReitDoc'));
-			return $arrIdsReitDoc;
-		}
-
-		return false;
-	}
-
-	private function _getReiteracoesRespostaMerito(array $arrIdsReitDoc)
-	{
-		$objMdRiRespReitRN  = new MdRiRespostaReiteracaoRN();
-		$objMdRiRespReitDTO = new MdRiRespostaReiteracaoDTO();
-		$objMdRiRespReitDTO->setNumIdReiteracaoDocRI($arrIdsReitDoc, InfraDTO::$OPER_IN);
-		$objMdRiRespReitDTO->setStrSinMerito('S');
-		$objMdRiRespReitDTO->retNumIdReiteracaoDocRI();
-		$numQtdReitResp = (int)$objMdRiRespReitRN->contar($objMdRiRespReitDTO);
-		$objListaReitRespDTO = $objMdRiRespReitRN->listar($objMdRiRespReitDTO);
-
-		if ($numQtdReitResp > 0) {
-			//Transforma o retorno da lista de resposta em Ids e remove os duplicados (resposta pode ser respondida + de uma vez
-			$arrIdsReitDocComResp = array_unique(InfraArray::converterArrInfraDTO($objListaReitRespDTO, 'IdReiteracaoDocRI'));
-			return $arrIdsReitDocComResp;
-		}
-
-		return false;
-	}
-
-	protected function getStatusReiteracaoDemandaConectado(int $numIdDemanda)
-	{
-		$arrIdsReitDoc = $this->_getReiteracoesDemanda($numIdDemanda);
-		if ($arrIdsReitDoc) {
-			$arrIdsReitDocComResp = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-			if (!$arrIdsReitDocComResp) {
-				return MdRiReiteracaoRN::$REITERACAO_PENDENTE;
-			}
-
-			// Verifica se a quantidade total de ids de solicitação é igual às respondidas
-			/* Obs: Compara pela Solicitação em si, e não pela quantidade de Solicitações */
-			$bolTodasReitPossuemResp = (count($arrIdsReitDocComResp) == count($arrIdsReitDoc));
-			if ($bolTodasReitPossuemResp) {
-				return MdRiReiteracaoRN::$REITERACAO_EXISTENTE;
-			}
-			return MdRiReiteracaoRN::$REITERACAO_PENDENTE;
-		}
-
-		return MdRiReiteracaoRN::$REITERACAO_NAO_POSSUI;
-	}
-
-	private function _getUltimoObjReiteracaoRespondidoComMerito(int $numIdDemanda)
-	{
-		$objMdRiRespReitRN  = new MdRiRespostaReiteracaoRN();
-		$objMdRiRespReitDTO = new MdRiRespostaReiteracaoDTO();
-		$objMdRiRespReitDTO->setNumIdMdRiCadastro($numIdDemanda);
-		$objMdRiRespReitDTO->setStrSinMerito('S');
-		$objMdRiRespReitDTO->retNumIdReiteracaoDocRI();
-		$objMdRiRespReitDTO->setOrdDtaDataInsercao(InfraDTO::$TIPO_ORDENACAO_DESC);
-		$objMdRiRespReitDTO->setNumMaxRegistrosRetorno(1);
-		$objMdRiRespReitDTO = $objMdRiRespReitRN->consultar($objMdRiRespReitDTO);
-		$objRetorno = null;
-
-		if ($objMdRiRespReitDTO) {
-			$objRetorno = $this->_getObjValidoReiteracao(array($objMdRiRespReitDTO->getNumIdReiteracaoDocRI()));
-		}
-
-		return $objRetorno;
-	}
-
-
-
-	/* Método auxiliar aos ícones de ponto de extensão do RI, para montar lista de unidades responsáveis por solicitações cadastradas em uma demanda */
-	protected function getListaUnidadesResponsaveisPorReiteracaoConectado(int $numIdDemanda): string
-	{
-		$strListaUnidadesResponsaveis = '';
-		$arrIdsReitDoc = $this->_getReiteracoesDemanda($numIdDemanda);
-		if ($arrIdsReitDoc) {
-			$arrIdsReitDocComResp = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-			$arrIdsReitDocSemResp = (is_array($arrIdsReitDocComResp) && count($arrIdsReitDocComResp) > 0) ? array_diff($arrIdsReitDoc, $arrIdsReitDocComResp) : $arrIdsReitDoc;
-			$arrIdsReitDocSemResp = array_diff($arrIdsReitDocSemResp, $this->_listarIdsReiteracaoSemPrazo($arrIdsReitDocSemResp));
-
-			if (count($arrIdsReitDocSemResp) > 0) {
-				/* Busca o obj válido de acordo com a nova regra de N solicitações com N datas */
-				$objDTO = $this->_getObjValidoReiteracao($arrIdsReitDocSemResp);
-			} else {
-				$objDTO = $this->_getUltimoObjReiteracaoRespondidoComMerito($numIdDemanda);
-			}
-
-			if ($objDTO) {
-				$objRelReitUndRN = new MdRiRelReiteracaoUnidadeRN();
-				$objRelReitUndDTO = new MdRiRelReiteracaoUnidadeDTO();
-				$objRelReitUndDTO->retTodos();
-				$objRelReitUndDTO->setNumIdRelReitDoc($objDTO->getNumIdRelReitDoc());
-				$objRelReitUndDTO->retStrSiglaUnidade();
-
-				$numQtdUnidade = (int)$objRelReitUndRN->contar($objRelReitUndDTO);
-				if ($numQtdUnidade > 0) {
-					$arrDtoUnidade = $objRelReitUndRN->listar($objRelReitUndDTO);
-					foreach ($arrDtoUnidade as $objItemDTOUnidade) {
-						if ($strListaUnidadesResponsaveis === '') {
-							$strListaUnidadesResponsaveis = $objItemDTOUnidade->getStrSiglaUnidade();
-						} else {
-							$strListaUnidadesResponsaveis .= ', ' . $objItemDTOUnidade->getStrSiglaUnidade();
-						}
-					}
-				}
-			}
-		}
-
-		return $strListaUnidadesResponsaveis;
-	}
-
-	private function _getObjValidoReiteracao(array $arrIdsReitDocSemResp)
-	{
-		// Verifica se esse cadastro possui solicitações e busca a de menor data e sem resposta (ids já filtrados, na var somente dos sem resposta)
-		$objReitDocRN  = new MdRiRelReiteracaoDocumentoRN();
-		$objReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitDocDTO->setNumIdRelReitDoc($arrIdsReitDocSemResp, InfraDTO::$OPER_IN);
-		$objReitDocDTO->retNumIdRelReitDoc();
-		$objReitDocDTO->retDtaDataCerta();
-		$objReitDocDTO->setNumMaxRegistrosRetorno(1);
-		$objReitDocDTO->setOrdDtaDataCerta(InfraDTO::$TIPO_ORDENACAO_ASC);
-
-		$objDTO = $objReitDocRN->consultar($objReitDocDTO);
-
-		return $objDTO;
-	}
-
-	/**
-	 * Filtra, entre os ids informados, as Solicitações marcadas como sem prazo de resposta
-	 *
-	 * @param int[] $arrIdsReitDoc
-	 * @return int[]
-	 */
-	private function _listarIdsReiteracaoSemPrazo(array $arrIdsReitDoc): array
-	{
-		if (count($arrIdsReitDoc) === 0) {
-			return [];
-		}
-
-		$objReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitDocDTO->setNumIdRelReitDoc($arrIdsReitDoc, InfraDTO::$OPER_IN);
-		$objReitDocDTO->setStrSinPrazoResposta('N');
-		$objReitDocDTO->retNumIdRelReitDoc();
-
-		$arrObjReitDocDTO = (new MdRiRelReiteracaoDocumentoRN())->listar($objReitDocDTO);
-		if (!is_array($arrObjReitDocDTO) || count($arrObjReitDocDTO) === 0) {
-			return [];
-		}
-
-		return array_map('intval', InfraArray::converterArrInfraDTO($arrObjReitDocDTO, 'IdRelReitDoc'));
-	}
-
 	/**
 	 * Indica se a Demanda foi marcada como sem prazo de resposta
 	 *
@@ -1602,26 +1472,6 @@ class MdRiCadastroRN extends InfraRN
 		}
 
 		return strtoupper(trim((string)$objCtrlDemandaDTO->getStrSinPrazoResposta())) === 'N';
-	}
-
-	/* Método auxiliar para retornar as informações do texto de prazo de solicitação quando houver solicitação pendente de resposta de mérito na demanda */
-	protected function getTextoPrazoReiteracaoConectado(int $numIdDemanda): string
-	{
-		$strDataPrazo = '';
-		$arrIdsReitDoc = $this->_getReiteracoesDemanda($numIdDemanda);
-		if ($arrIdsReitDoc) {
-			$arrIdsReitDocComResp = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-			$arrIdsReitDocSemResp = (is_array($arrIdsReitDocComResp) && count($arrIdsReitDocComResp) > 0) ? array_diff($arrIdsReitDoc, $arrIdsReitDocComResp) : $arrIdsReitDoc;
-			$arrIdsReitDocSemResp = array_diff($arrIdsReitDocSemResp, $this->_listarIdsReiteracaoSemPrazo($arrIdsReitDocSemResp));
-			if (count($arrIdsReitDocSemResp) > 0) {
-				$objDTO = $this->_getObjValidoReiteracao($arrIdsReitDocSemResp);
-				if ($objDTO) {
-					$strDataPrazo = $objDTO->getDtaDataCerta();
-				}
-			}
-		}
-
-		return $strDataPrazo;
 	}
 
 	/**
@@ -1643,16 +1493,11 @@ class MdRiCadastroRN extends InfraRN
 			'numDemandasPendentes' => 0,
 			'numDemandasPendentesVencidas' => 0,
 			'numDemandasPendentesVigentes' => 0,
-			'numTotalReiteracoes' => 0,
-			'numReiteracoesRespondidas' => 0,
-			'numReiteracoesPendentes' => 0,
-			'numReiteracoesPendentesVencidas' => 0,
-			'numReiteracoesPendentesVigentes' => 0,
-			'arrUnidadesDemanda' => [],
-			'arrUnidadesReiteracao' => []
+			'arrUnidadesDemanda' => []
 		];
 
 		$datHoje = InfraData::getStrDataAtual();
+		$arrCtrlDemandaPorCadastro = [];
 
 		foreach ($arrObjCadastroDTO as $objCadastroDTO) {
 			if (!($objCadastroDTO instanceof MdRiCadastroDTO)) {
@@ -1664,25 +1509,48 @@ class MdRiCadastroRN extends InfraRN
 				continue;
 			}
 
-			$arrObjCtrlDemandaDTO = $this->_listarDemandasProcessoParaIcone($numIdMdRiCadastro);
+			$arrCtrlDemandaPorCadastro[] = [$objCadastroDTO, $this->_listarDemandasProcessoParaIcone($numIdMdRiCadastro)];
+		}
+
+		$arrIdCtrlComRespostaMerito = $this->_listarIdsCtrlDemandaComRespostaMerito($arrCtrlDemandaPorCadastro);
+		$arrIdTipoParcialMesmoDocumento = $this->_listarIdsTipoControleParcialMesmoDocumento($arrCtrlDemandaPorCadastro);
+
+		foreach ($arrCtrlDemandaPorCadastro as [$objCadastroDTO, $arrObjCtrlDemandaDTO]) {
 			if (count($arrObjCtrlDemandaDTO) === 0) {
 				$this->_agregarDemandaCadastroLegadoResumo($arrResumo, $objCadastroDTO, $datHoje);
 				continue;
 			}
 
+			$arrIdRespondidoPorDocumento = [];
 			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
-				$this->_agregarDemandaControleResumo($arrResumo, $objCtrlDemandaDTO, $datHoje);
+				$numIdCtrlDemanda = (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda();
+				$numIdDocumento = (int)$objCtrlDemandaDTO->getDblIdDocumento();
+				if ($numIdDocumento > 0 && isset($arrIdCtrlComRespostaMerito[$numIdCtrlDemanda])) {
+					$arrIdRespondidoPorDocumento[$numIdDocumento][] = $numIdCtrlDemanda;
+				}
+			}
+
+			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
+				$numIdCtrlDemanda = (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda();
+				$bolRespostaMerito = isset($arrIdCtrlComRespostaMerito[$numIdCtrlDemanda]);
+				$strClassificacao = $this->_agregarDemandaControleResumo($arrResumo, $objCtrlDemandaDTO, $bolRespostaMerito, $datHoje);
+
+				if (!isset($arrIdTipoParcialMesmoDocumento[(int)$objCtrlDemandaDTO->getNumIdTipoControleDemandaCadastro()])) {
+					$arrResumo['bolExisteRespostaMerito'] = $arrResumo['bolExisteRespostaMerito'] || $bolRespostaMerito;
+					continue;
+				}
+
+				// Tipo com resposta parcial só no mesmo documento: item pendente com irmã do mesmo documento respondida
+				$arrIdIrmaRespondida = array_diff($arrIdRespondidoPorDocumento[(int)$objCtrlDemandaDTO->getDblIdDocumento()] ?? [], [$numIdCtrlDemanda]);
+				$arrResumo['bolExisteRespostaMerito'] = $arrResumo['bolExisteRespostaMerito'] || ($strClassificacao === self::ITEM_ICONE_PENDENTE && count($arrIdIrmaRespondida) > 0);
 			}
 		}
 
 		$arrResumo['strResumoDemandas'] = $arrResumo['numDemandasRespondidas'] . '/' . $arrResumo['numTotalDemandas'];
-		$arrResumo['strResumoReiteracoes'] = $arrResumo['numReiteracoesRespondidas'] . '/' . $arrResumo['numTotalReiteracoes'];
 		$arrResumo['strUnidadesDemanda'] = implode(', ', array_keys($arrResumo['arrUnidadesDemanda']));
-		$arrResumo['strUnidadesReiteracao'] = implode(', ', array_keys($arrResumo['arrUnidadesReiteracao']));
 		$arrResumo['bolProcessoConcluido'] = (
 			$arrResumo['numTotalDemandas'] > 0 &&
-			$arrResumo['numDemandasPendentes'] === 0 &&
-			$arrResumo['numReiteracoesPendentes'] === 0
+			$arrResumo['numDemandasPendentes'] === 0
 		);
 
 		return $arrResumo;
@@ -1819,6 +1687,7 @@ class MdRiCadastroRN extends InfraRN
 	{
 		$arrItensPrazo = [];
 		$datHoje = InfraData::getStrDataAtual();
+		$arrCtrlDemandaPorCadastro = [];
 
 		foreach ($arrObjCadastroDTO as $objCadastroDTO) {
 			if (!($objCadastroDTO instanceof MdRiCadastroDTO) || !$objCadastroDTO->isSetNumIdMdRiCadastro()) {
@@ -1830,7 +1699,13 @@ class MdRiCadastroRN extends InfraRN
 				continue;
 			}
 
-			$arrObjCtrlDemandaDTO = $this->_listarDemandasProcessoParaIcone($numIdMdRiCadastro);
+			$arrCtrlDemandaPorCadastro[] = [$objCadastroDTO, $this->_listarDemandasProcessoParaIcone($numIdMdRiCadastro)];
+		}
+
+		$arrNumeroPorDocumento = $this->_listarNumerosDocumentoCtrlDemanda($arrCtrlDemandaPorCadastro);
+		$arrIdCtrlComRespostaMerito = $this->_listarIdsCtrlDemandaComRespostaMerito($arrCtrlDemandaPorCadastro);
+
+		foreach ($arrCtrlDemandaPorCadastro as [$objCadastroDTO, $arrObjCtrlDemandaDTO]) {
 			if (count($arrObjCtrlDemandaDTO) === 0) {
 				$this->_coletarPrazoCadastroLegado($arrItensPrazo, $objCadastroDTO, $datHoje);
 				continue;
@@ -1838,8 +1713,9 @@ class MdRiCadastroRN extends InfraRN
 
 			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
 				if ($objCtrlDemandaDTO instanceof MdRiCtrlDemandaDTO) {
-					$this->_coletarPrazoDemandaControle($arrItensPrazo, $objCtrlDemandaDTO, $datHoje);
-					$this->_coletarPrazoReiteracaoControle($arrItensPrazo, (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda(), $datHoje);
+					$strDocumento = $arrNumeroPorDocumento[(int)$objCtrlDemandaDTO->getDblIdDocumento()] ?? '';
+					$bolRespostaMerito = isset($arrIdCtrlComRespostaMerito[(int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda()]);
+					$this->_coletarPrazoDemandaControle($arrItensPrazo, $objCtrlDemandaDTO, $bolRespostaMerito, $strDocumento, $datHoje);
 				}
 			}
 		}
@@ -1865,87 +1741,22 @@ class MdRiCadastroRN extends InfraRN
 				$datHoje
 			);
 		}
-
-		$arrIdsReitDoc = $this->_getReiteracoesDemanda($numIdMdRiCadastro);
-		if (!$arrIdsReitDoc || !is_array($arrIdsReitDoc)) {
-			return;
-		}
-
-		$arrIdsRespondidos = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-		$arrIdsPendentes = array_diff($arrIdsReitDoc, is_array($arrIdsRespondidos) ? $arrIdsRespondidos : []);
-		$arrIdsPendentes = array_diff($arrIdsPendentes, $this->_listarIdsReiteracaoSemPrazo($arrIdsPendentes));
-		$datPrazo = $this->getTextoPrazoReiteracao($numIdMdRiCadastro);
-		$strUnidades = trim($this->getListaUnidadesResponsaveisPorReiteracao($numIdMdRiCadastro));
-		foreach ($arrIdsPendentes as $numIdRelReitDoc) {
-			$this->_adicionarItemPrazoTooltip($arrItensPrazo, $datPrazo, 'Solicitação', $strUnidades, $datHoje);
-		}
 	}
 
-	private function _coletarPrazoDemandaControle(array &$arrItensPrazo, MdRiCtrlDemandaDTO $objCtrlDemandaDTO, string $datHoje): void
+	private function _coletarPrazoDemandaControle(array &$arrItensPrazo, MdRiCtrlDemandaDTO $objCtrlDemandaDTO, bool $bolRespostaMerito, string $strDocumento, string $datHoje): void
 	{
 		$numIdCtrlDemanda = (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda();
-		if ($numIdCtrlDemanda <= 0 || $this->_demandaControlePossuiRespostaMerito($numIdCtrlDemanda)) {
-			return;
-		}
-
-		// Sem prazo de resposta o item não fica pendente
-		if ($this->_isDemandaSemPrazoResposta($objCtrlDemandaDTO)) {
+		if ($numIdCtrlDemanda <= 0 || $this->_classificarItemControleIcone($objCtrlDemandaDTO, $bolRespostaMerito) !== self::ITEM_ICONE_PENDENTE) {
 			return;
 		}
 
 		$this->_adicionarItemPrazoTooltip(
 			$arrItensPrazo,
 			(string)$objCtrlDemandaDTO->getDthDataFinalResposta(),
-			$this->_getIdentificadorDemandaControle($objCtrlDemandaDTO),
+			$this->_prefixarDocumentoIdentificador($strDocumento, $this->_getIdentificadorDemandaControle($objCtrlDemandaDTO)),
 			$this->_getListaUnidadesResponsaveisPorCtrlDemanda($numIdCtrlDemanda),
 			$datHoje
 		);
-	}
-
-	private function _coletarPrazoReiteracaoControle(array &$arrItensPrazo, int $numIdCtrlDemanda, string $datHoje): void
-	{
-		if ($numIdCtrlDemanda <= 0) {
-			return;
-		}
-
-		$objReitDocRN = new MdRiRelReiteracaoDocumentoRN();
-		$objReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitDocDTO->setNumIdMdRiCtrlDemanda($numIdCtrlDemanda);
-		// Sem prazo de resposta o item não fica pendente
-		$objReitDocDTO->setStrSinPrazoResposta('S');
-		$objReitDocDTO->retNumIdRelReitDoc();
-		$objReitDocDTO->retDtaDataCerta();
-		$objReitDocDTO->retStrIdentificacaoCtrlDemanda();
-		$objReitDocDTO->retStrNomeTipoControleCtrlDemanda();
-		$objReitDocDTO->retStrTipoReiteracao();
-		$arrObjReitDocDTO = $objReitDocRN->listar($objReitDocDTO);
-
-		if (!is_array($arrObjReitDocDTO) || count($arrObjReitDocDTO) === 0) {
-			return;
-		}
-
-		$arrIdsReitDoc = array_unique(InfraArray::converterArrInfraDTO($arrObjReitDocDTO, 'IdRelReitDoc'));
-		$arrIdsRespondidos = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-		$arrIdsPendentes = array_flip(array_map('intval', array_diff($arrIdsReitDoc, is_array($arrIdsRespondidos) ? $arrIdsRespondidos : [])));
-
-		foreach ($arrObjReitDocDTO as $objReitDocDTO) {
-			if (!($objReitDocDTO instanceof MdRiRelReiteracaoDocumentoDTO)) {
-				continue;
-			}
-
-			$numIdRelReitDoc = (int)$objReitDocDTO->getNumIdRelReitDoc();
-			if (!isset($arrIdsPendentes[$numIdRelReitDoc])) {
-				continue;
-			}
-
-			$this->_adicionarItemPrazoTooltip(
-				$arrItensPrazo,
-				(string)$objReitDocDTO->getDtaDataCerta(),
-				$this->_getIdentificadorReiteracaoControle($objReitDocDTO),
-				$this->_getListaUnidadesResponsaveisPorReitDoc($numIdRelReitDoc),
-				$datHoje
-			);
-		}
 	}
 
 	private function _adicionarItemPrazoTooltip(array &$arrItensPrazo, string $strPrazoBruto, string $strIdentificador, string $strUnidades, string $datHoje): void
@@ -2006,34 +1817,54 @@ class MdRiCadastroRN extends InfraRN
 		return 'Demanda';
 	}
 
-	private function _getIdentificadorReiteracaoControle(MdRiRelReiteracaoDocumentoDTO $objReitDocDTO): string
+	/**
+	 * Busca de uma vez o número SEI dos documentos dos controles, indexado pelo id do documento
+	 *
+	 * @param array $arrCtrlDemandaPorCadastro Pares [MdRiCadastroDTO, MdRiCtrlDemandaDTO[]]
+	 * @return array<int, string>
+	 */
+	private function _listarNumerosDocumentoCtrlDemanda(array $arrCtrlDemandaPorCadastro): array
 	{
-		if ($objReitDocDTO->isSetStrIdentificacaoCtrlDemanda() && trim((string)$objReitDocDTO->getStrIdentificacaoCtrlDemanda()) !== '') {
-			return trim((string)$objReitDocDTO->getStrIdentificacaoCtrlDemanda());
-		}
-		if ($objReitDocDTO->isSetStrNomeTipoControleCtrlDemanda() && trim((string)$objReitDocDTO->getStrNomeTipoControleCtrlDemanda()) !== '') {
-			return trim((string)$objReitDocDTO->getStrNomeTipoControleCtrlDemanda());
-		}
-		if ($objReitDocDTO->isSetStrTipoReiteracao() && trim((string)$objReitDocDTO->getStrTipoReiteracao()) !== '') {
-			return trim((string)$objReitDocDTO->getStrTipoReiteracao());
-		}
-		return 'Solicitação';
-	}
-
-	private function _getListaUnidadesResponsaveisPorReitDoc(int $numIdRelReitDoc): string
-	{
-		$objRelReiteracaoUnidadeRN = new MdRiRelReiteracaoUnidadeRN();
-		$objRelReiteracaoUnidadeDTO = new MdRiRelReiteracaoUnidadeDTO();
-		$objRelReiteracaoUnidadeDTO->setNumIdRelReitDoc($numIdRelReitDoc);
-		$objRelReiteracaoUnidadeDTO->retStrSiglaUnidade();
-		$arrObjRelReiteracaoUnidadeDTO = $objRelReiteracaoUnidadeRN->listar($objRelReiteracaoUnidadeDTO);
-		$arrSiglas = [];
-		foreach ($arrObjRelReiteracaoUnidadeDTO as $objRelReiteracaoUnidadeDTO) {
-			if ($objRelReiteracaoUnidadeDTO instanceof MdRiRelReiteracaoUnidadeDTO) {
-				$arrSiglas[] = $objRelReiteracaoUnidadeDTO->getStrSiglaUnidade();
+		$arrIdsDocumento = [];
+		foreach ($arrCtrlDemandaPorCadastro as [, $arrObjCtrlDemandaDTO]) {
+			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
+				if ($objCtrlDemandaDTO instanceof MdRiCtrlDemandaDTO && (int)$objCtrlDemandaDTO->getDblIdDocumento() > 0) {
+					$arrIdsDocumento[(int)$objCtrlDemandaDTO->getDblIdDocumento()] = true;
+				}
 			}
 		}
-		return implode(', ', array_unique($arrSiglas));
+
+		if (count($arrIdsDocumento) === 0) {
+			return [];
+		}
+
+		$objDocumentoDTO = new DocumentoDTO();
+		$objDocumentoDTO->retDblIdDocumento();
+		$objDocumentoDTO->retStrProtocoloDocumentoFormatado();
+		$objDocumentoDTO->setDblIdDocumento(array_keys($arrIdsDocumento), InfraDTO::$OPER_IN);
+
+		$arrNumeroPorDocumento = [];
+		foreach ((new DocumentoRN())->listarRN0008($objDocumentoDTO) as $objDocumentoItemDTO) {
+			$arrNumeroPorDocumento[(int)$objDocumentoItemDTO->getDblIdDocumento()] = trim((string)$objDocumentoItemDTO->getStrProtocoloDocumentoFormatado());
+		}
+
+		return $arrNumeroPorDocumento;
+	}
+
+	/**
+	 * Monta o identificador do prazo no formato "Documento - Identificação"
+	 *
+	 * @param string $strDocumento Número SEI do documento do controle, vazio quando não encontrado
+	 * @param string $strIdentificador
+	 * @return string
+	 */
+	private function _prefixarDocumentoIdentificador(string $strDocumento, string $strIdentificador): string
+	{
+		if ($strDocumento === '') {
+			return $strIdentificador;
+		}
+
+		return $strDocumento . ' - ' . $strIdentificador;
 	}
 
 	private function _agregarDemandaCadastroLegadoResumo(array &$arrResumo, MdRiCadastroDTO $objCadastroDTO, string $datHoje): void
@@ -2060,47 +1891,131 @@ class MdRiCadastroRN extends InfraRN
 				}
 			}
 		}
-		$this->_agregarReiteracaoCadastroLegadoResumo($arrResumo, $numIdMdRiCadastro, $datHoje);
 	}
 
-	private function _agregarDemandaControleResumo(array &$arrResumo, MdRiCtrlDemandaDTO $objCtrlDemandaDTO, string $datHoje): void
+	/**
+	 * Soma o item do Controle sobre a Demanda nos contadores do resumo do ícone
+	 *
+	 * @return string Classificação do item, uma das constantes ITEM_ICONE_*
+	 */
+	private function _agregarDemandaControleResumo(array &$arrResumo, MdRiCtrlDemandaDTO $objCtrlDemandaDTO, bool $bolRespostaMerito, string $datHoje): string
 	{
 		$numIdCtrlDemanda = (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda();
 		$arrResumo['numTotalDemandas']++;
-		if ($this->_demandaControlePossuiRespostaMerito($numIdCtrlDemanda)) {
-			$arrResumo['bolExisteRespostaMerito'] = true;
+
+		$strClassificacao = $this->_classificarItemControleIcone($objCtrlDemandaDTO, $bolRespostaMerito);
+		if ($strClassificacao === self::ITEM_ICONE_RESPONDIDO) {
 			$arrResumo['numDemandasRespondidas']++;
-		} elseif ($this->_isDemandaSemPrazoResposta($objCtrlDemandaDTO)) {
+			return $strClassificacao;
+		}
+
+		if ($strClassificacao === self::ITEM_ICONE_SEM_PRAZO) {
 			// Sem prazo de resposta conta como respondida, sem marcar resposta de mérito
 			$arrResumo['numDemandasRespondidas']++;
 			$arrResumo['bolExisteDemandaSemPrazoSemResposta'] = true;
-		} else {
-			$arrResumo['bolExistePendencia'] = true;
-			$arrResumo['numDemandasPendentes']++;
-			$this->_adicionarItensResumo($arrResumo['arrUnidadesDemanda'], $this->_getListaUnidadesResponsaveisPorCtrlDemanda($numIdCtrlDemanda));
-			$datPrazoDemanda = $objCtrlDemandaDTO->getDthDataFinalResposta();
-			if (!empty($datPrazoDemanda)) {
-				$numIntervaloDemanda = InfraData::compararDatas(substr($datPrazoDemanda, 0, 10), $datHoje);
-				if ($numIntervaloDemanda > 0) {
-					$arrResumo['bolExistePendenciaVencida'] = true;
-					$arrResumo['numDemandasPendentesVencidas']++;
-				} else {
-					$arrResumo['bolExistePendenciaVigente'] = true;
-					$arrResumo['numDemandasPendentesVigentes']++;
+			return $strClassificacao;
+		}
+
+		$arrResumo['bolExistePendencia'] = true;
+		$arrResumo['numDemandasPendentes']++;
+		$this->_adicionarItensResumo($arrResumo['arrUnidadesDemanda'], $this->_getListaUnidadesResponsaveisPorCtrlDemanda($numIdCtrlDemanda));
+		$datPrazoDemanda = $objCtrlDemandaDTO->getDthDataFinalResposta();
+		if (!empty($datPrazoDemanda) && InfraData::compararDatas(substr($datPrazoDemanda, 0, 10), $datHoje) > 0) {
+			$arrResumo['bolExistePendenciaVencida'] = true;
+			$arrResumo['numDemandasPendentesVencidas']++;
+			return $strClassificacao;
+		}
+
+		// Pendente sem data de prazo também fica no prazo
+		$arrResumo['bolExistePendenciaVigente'] = true;
+		$arrResumo['numDemandasPendentesVigentes']++;
+		return $strClassificacao;
+	}
+
+	private const ITEM_ICONE_RESPONDIDO = 'RESPONDIDO';
+	private const ITEM_ICONE_SEM_PRAZO = 'SEM_PRAZO';
+	private const ITEM_ICONE_PENDENTE = 'PENDENTE';
+
+	/**
+	 * Classifica o item do Controle sobre a Demanda para o ícone e o tooltip de prazos
+	 *
+	 * Vale a resposta de mérito e depois a falta de prazo. A Situação do item não muda o ícone.
+	 *
+	 * @param MdRiCtrlDemandaDTO $objCtrlDemandaDTO
+	 * @param bool $bolRespostaMerito
+	 * @return string Uma das constantes ITEM_ICONE_*
+	 */
+	private function _classificarItemControleIcone(MdRiCtrlDemandaDTO $objCtrlDemandaDTO, bool $bolRespostaMerito): string
+	{
+		if ($bolRespostaMerito) {
+			return self::ITEM_ICONE_RESPONDIDO;
+		}
+
+		return $this->_isDemandaSemPrazoResposta($objCtrlDemandaDTO) ? self::ITEM_ICONE_SEM_PRAZO : self::ITEM_ICONE_PENDENTE;
+	}
+
+	/**
+	 * Ids dos Tipos de Controle dos itens que indicam resposta parcial só entre demandas do mesmo documento, em uma consulta só
+	 *
+	 * @param array $arrCtrlDemandaPorCadastro Pares [MdRiCadastroDTO, MdRiCtrlDemandaDTO[]]
+	 * @return array<int, true>
+	 */
+	private function _listarIdsTipoControleParcialMesmoDocumento(array $arrCtrlDemandaPorCadastro): array
+	{
+		$arrIdTipoControle = [];
+		foreach ($arrCtrlDemandaPorCadastro as [, $arrObjCtrlDemandaDTO]) {
+			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
+				if ($objCtrlDemandaDTO instanceof MdRiCtrlDemandaDTO && (int)$objCtrlDemandaDTO->getNumIdTipoControleDemandaCadastro() > 0) {
+					$arrIdTipoControle[] = (int)$objCtrlDemandaDTO->getNumIdTipoControleDemandaCadastro();
 				}
 			}
 		}
-		$this->_agregarReiteracaoCtrlDemandaResumo($arrResumo, $numIdCtrlDemanda, $datHoje);
+		if (count($arrIdTipoControle) === 0) {
+			return [];
+		}
+
+		$objTipoControleDTO = new MdRiTipoControleDemandaDTO();
+		$objTipoControleDTO->setNumIdTipoControleDemanda(array_values(array_unique($arrIdTipoControle)), InfraDTO::$OPER_IN);
+		$objTipoControleDTO->setStrParcialMesmoDocumento('S');
+		$objTipoControleDTO->retNumIdTipoControleDemanda();
+
+		$arrRet = [];
+		foreach (MdRiTipoControleDemandaRN::getInstance()->listar($objTipoControleDTO) as $objTipoControleDTO) {
+			$arrRet[(int)$objTipoControleDTO->getNumIdTipoControleDemanda()] = true;
+		}
+		return $arrRet;
 	}
 
-	private function _demandaControlePossuiRespostaMerito(int $numIdCtrlDemanda): bool
+	/**
+	 * Ids dos Controles sobre a Demanda com resposta de mérito, em uma consulta só
+	 *
+	 * @param array $arrCtrlDemandaPorCadastro Pares [MdRiCadastroDTO, MdRiCtrlDemandaDTO[]]
+	 * @return array<int, true>
+	 */
+	private function _listarIdsCtrlDemandaComRespostaMerito(array $arrCtrlDemandaPorCadastro): array
 	{
-		$objRespostaRN = new MdRiRespostaRN();
+		$arrIdCtrlDemanda = [];
+		foreach ($arrCtrlDemandaPorCadastro as [, $arrObjCtrlDemandaDTO]) {
+			foreach ($arrObjCtrlDemandaDTO as $objCtrlDemandaDTO) {
+				if ($objCtrlDemandaDTO instanceof MdRiCtrlDemandaDTO) {
+					$arrIdCtrlDemanda[] = (int)$objCtrlDemandaDTO->getNumIdMdRiCtrlDemanda();
+				}
+			}
+		}
+		if (count($arrIdCtrlDemanda) === 0) {
+			return [];
+		}
+
 		$objRespostaDTO = new MdRiRespostaDTO();
-		$objRespostaDTO->setNumIdMdRiCtrlDemanda($numIdCtrlDemanda);
+		$objRespostaDTO->setNumIdMdRiCtrlDemanda(array_values(array_unique($arrIdCtrlDemanda)), InfraDTO::$OPER_IN);
 		$objRespostaDTO->setStrSinMerito('S');
 		$objRespostaDTO->retNumIdMdRiCtrlDemanda();
-		return ((int)$objRespostaRN->contar($objRespostaDTO)) > 0;
+
+		$arrRet = [];
+		foreach ((new MdRiRespostaRN())->listar($objRespostaDTO) as $objRespostaDTO) {
+			$arrRet[(int)$objRespostaDTO->getNumIdMdRiCtrlDemanda()] = true;
+		}
+		return $arrRet;
 	}
 
 	private function _getListaUnidadesResponsaveisPorCtrlDemanda(int $numIdCtrlDemanda): string
@@ -2117,73 +2032,6 @@ class MdRiCadastroRN extends InfraRN
 			}
 		}
 		return implode(', ', array_unique($arrSigla));
-	}
-
-	private function _agregarReiteracaoCadastroLegadoResumo(array &$arrResumo, int $numIdMdRiCadastro, string $datHoje): void
-	{
-		$arrIdsReitDoc = $this->_getReiteracoesDemanda($numIdMdRiCadastro);
-		if (!$arrIdsReitDoc || !is_array($arrIdsReitDoc)) {
-			return;
-		}
-		$this->_agregarReiteracoesPorIdsResumo($arrResumo, $arrIdsReitDoc, trim($this->getListaUnidadesResponsaveisPorReiteracao($numIdMdRiCadastro)), $this->getTextoPrazoReiteracao($numIdMdRiCadastro), $datHoje, $this->_listarIdsReiteracaoSemPrazo($arrIdsReitDoc));
-	}
-
-	private function _agregarReiteracaoCtrlDemandaResumo(array &$arrResumo, int $numIdCtrlDemanda, string $datHoje): void
-	{
-		$objReitDocRN = new MdRiRelReiteracaoDocumentoRN();
-		$objReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitDocDTO->setNumIdMdRiCtrlDemanda($numIdCtrlDemanda);
-		$objReitDocDTO->retNumIdRelReitDoc();
-		$arrObjReitDocDTO = $objReitDocRN->listar($objReitDocDTO);
-		if (!is_array($arrObjReitDocDTO) || count($arrObjReitDocDTO) === 0) {
-			return;
-		}
-		$arrIdsReitDoc = array_unique(InfraArray::converterArrInfraDTO($arrObjReitDocDTO, 'IdRelReitDoc'));
-		$datPrazoReiteracao = '';
-		$objReitPrazoDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objReitPrazoDTO->setNumIdMdRiCtrlDemanda($numIdCtrlDemanda);
-		// Sem prazo de resposta o item não fica pendente
-		$objReitPrazoDTO->setStrSinPrazoResposta('S');
-		$objReitPrazoDTO->retDtaDataCerta();
-		$objReitPrazoDTO->setOrdDtaDataCerta(InfraDTO::$TIPO_ORDENACAO_ASC);
-		$objReitPrazoDTO->setNumMaxRegistrosRetorno(1);
-		$objReitPrazoDTO = $objReitDocRN->consultar($objReitPrazoDTO);
-		if ($objReitPrazoDTO instanceof MdRiRelReiteracaoDocumentoDTO) {
-			$datPrazoReiteracao = $objReitPrazoDTO->getDtaDataCerta();
-		}
-		$this->_agregarReiteracoesPorIdsResumo($arrResumo, $arrIdsReitDoc, '', $datPrazoReiteracao, $datHoje, $this->_listarIdsReiteracaoSemPrazo($arrIdsReitDoc));
-	}
-
-	private function _agregarReiteracoesPorIdsResumo(array &$arrResumo, array $arrIdsReitDoc, string $strUnidadesReiteracao, string $datPrazoReiteracao, string $datHoje, array $arrIdsSemPrazo = []): void
-	{
-		$arrResumo['numTotalReiteracoes'] += count($arrIdsReitDoc);
-		$arrIdsReitDocComResp = $this->_getReiteracoesRespostaMerito($arrIdsReitDoc);
-		$numReiteracoesRespondidas = is_array($arrIdsReitDocComResp) ? count($arrIdsReitDocComResp) : 0;
-
-		// Sem prazo de resposta conta como respondida, sem marcar resposta de mérito
-		$arrIdsPendentes = array_diff($arrIdsReitDoc, is_array($arrIdsReitDocComResp) ? $arrIdsReitDocComResp : []);
-		$numReiteracoesSemPrazo = count(array_intersect($arrIdsPendentes, $arrIdsSemPrazo));
-		$numReiteracoesPendentes = count($arrIdsPendentes) - $numReiteracoesSemPrazo;
-
-		if ($numReiteracoesRespondidas > 0) {
-			$arrResumo['bolExisteRespostaMerito'] = true;
-		}
-		$arrResumo['numReiteracoesRespondidas'] += $numReiteracoesRespondidas + $numReiteracoesSemPrazo;
-		if ($numReiteracoesPendentes > 0) {
-			$arrResumo['bolExistePendencia'] = true;
-			$arrResumo['numReiteracoesPendentes'] += $numReiteracoesPendentes;
-			$this->_adicionarItensResumo($arrResumo['arrUnidadesReiteracao'], $strUnidadesReiteracao);
-			if (!empty($datPrazoReiteracao)) {
-				$numIntervaloReiteracao = InfraData::compararDatas(substr($datPrazoReiteracao, 0, 10), $datHoje);
-				if ($numIntervaloReiteracao > 0) {
-					$arrResumo['bolExistePendenciaVencida'] = true;
-					$arrResumo['numReiteracoesPendentesVencidas'] += $numReiteracoesPendentes;
-				} else {
-					$arrResumo['bolExistePendenciaVigente'] = true;
-					$arrResumo['numReiteracoesPendentesVigentes'] += $numReiteracoesPendentes;
-				}
-			}
-		}
 	}
 
 	public const SITUACAO_CONCLUIDA = 'CONCLUIDA';

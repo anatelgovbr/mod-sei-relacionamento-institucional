@@ -118,6 +118,7 @@ try {
 	$objDTO->retNumOrdem();
 	$objDTO->retStrSinAtivo();
 	$objDTO->retStrSinConcluiFluxo();
+	$objDTO->retStrSinRespostaAutomatica();
 
 	if ($strPesquisaSituacao !== '') {
 		$objDTO->setStrNome('%' . $strPesquisaSituacao . '%', InfraDTO::$OPER_LIKE);
@@ -165,9 +166,10 @@ try {
 		if ($bolCheck) {
 			$strTabela .= '<th class="infraTh" width="1%">' . PaginaSEI::getInstance()->getThCheck() . '</th>';
 		}
-		$strTabela .= '<th class="infraTh" width="25%">Situação</th>';
-		$strTabela .= '<th class="infraTh" width="40%">Descrição</th>';
+		$strTabela .= '<th class="infraTh" width="22%">Situação</th>';
+		$strTabela .= '<th class="infraTh" width="31%">Descrição</th>';
 		$strTabela .= '<th class="infraTh" width="10%">Conclui fluxo</th>';
+		$strTabela .= '<th class="infraTh" width="12%">Automática na resposta de mérito</th>';
 		$strTabela .= '<th class="infraTh" width="6%">Ordem</th>';
 		$strTabela .= '<th class="infraTh" width="19%">Ações</th>';
 		$strTabela .= '</tr>';
@@ -214,6 +216,7 @@ try {
 
 			$strSinConcluiFluxo = $obj->isSetStrSinConcluiFluxo() ? (string)$obj->getStrSinConcluiFluxo() : 'N';
 			$strTabela .= '<td align="center" class="text-center">' . ($strSinConcluiFluxo === 'S' ? 'Sim' : 'Não') . '</td>';
+			$strTabela .= '<td align="center" class="text-center">' . ($obj->getStrSinRespostaAutomatica() === 'S' ? 'Sim' : 'Não') . '</td>';
 			$strTabela .= '<td align="center" class="text-center">' . $strMover . '</td>';
 
 			$strTabela .= '<td align="center">';

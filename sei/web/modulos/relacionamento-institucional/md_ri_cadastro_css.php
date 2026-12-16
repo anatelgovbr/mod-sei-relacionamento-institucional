@@ -182,3 +182,35 @@ width: 260px;
 .md-ri-docsei-msg--aguarde{
   color: #6c757d;
 }
+
+/* Grids de Respostas: sem table-layout fixed o navegador ignora os width dos th */
+#tbRespostasDemanda {
+  width: 100%;
+  table-layout: fixed;
+}
+
+#tbRespostasDemanda th, #tbRespostasDemanda td {
+  vertical-align: middle;
+  word-break: break-word;
+  text-align: center;
+}
+
+/* Colunas de texto a esquerda: Identificacao e Tipo de Resposta */
+#tbRespostasDemanda th:nth-child(1), #tbRespostasDemanda td:nth-child(1),
+#tbRespostasDemanda th:nth-child(4), #tbRespostasDemanda td:nth-child(4) {
+  text-align: left;
+}
+
+#tbRespostasDemanda th:last-child {
+  white-space: nowrap;
+}
+
+/* Em tela estreita os icones de Acoes quebram linha em vez de sair da tabela */
+#tbRespostasDemanda td:last-child {
+  white-space: normal;
+}
+
+/* A celula da .table e branca em todos os esquemas; no Cinza Escuro o link do core ficava com 2,49:1 */
+.infraTable.table td a.ancoraVisualizacaoArvore {
+  color: #2c67cd;
+}

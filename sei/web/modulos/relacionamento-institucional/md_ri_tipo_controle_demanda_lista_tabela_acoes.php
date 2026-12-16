@@ -12,12 +12,6 @@ $strTabelaHtml .= '<a href="'.$strAcaoProc.'">
                     <img src="'.Icone::PROCESSO_PESQUISAR.'" title="Listar Processos sob Controle" class="infraImg">
                    </a>&nbsp;';
 
-// Tipos de solicitação
-$strAcaoReit = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_tipo_reiteracao_listar&id_tipo_controle_demanda='.$numIdTipoControleDemanda);
-$strTabelaHtml .= '<a href="'.$strAcaoReit.'">
-                    <img src="'.RelacionamentoInstitucionalIntegracao::ICONES.'/icone_adm_tipo_reiteracao.svg" title="Tipos de Solicitação" class="infraImg">
-                </a>&nbsp;';
-
 // Tipo de respostas
 $strAcaoResp = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_tipo_resposta_listar&id_tipo_controle_demanda='. $numIdTipoControleDemanda);
 $strTabelaHtml .= '<a href="'.$strAcaoResp.'">

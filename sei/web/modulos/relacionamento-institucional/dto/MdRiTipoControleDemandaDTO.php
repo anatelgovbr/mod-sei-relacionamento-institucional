@@ -57,6 +57,8 @@ class MdRiTipoControleDemandaDTO extends InfraDTO
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_DTH, 'DataCorte', 'dth_corte');
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'SinAtivo', 'sin_ativo');
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'ExibirPendencia', 'sin_exibir_pendencia');
+        $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'OcultarReferencias', 'sin_ocultar_referencias');
+        $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'ParcialMesmoDocumento', 'sin_parcial_mesmo_doc');
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_DTH, 'CriadoEm', 'dth_criacao');
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_DTH, 'AtualizadoEm', 'dth_atualizacao');
 

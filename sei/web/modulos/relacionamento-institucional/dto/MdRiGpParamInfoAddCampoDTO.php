@@ -31,7 +31,6 @@ class MdRiGpParamInfoAddCampoDTO extends InfraDTO
             self::FIELDSET_INFO_ADICIONAL_DEMANDANTE => 'Informações Adicionais do Demandante',
             self::FIELDSET_INFO_ADICIONAL_DETALHES_GERAIS => 'Informações Adicionais dos Detalhes Gerais sobre a Demanda',
             self::FIELDSET_INFO_ADICIONAL_CONTROLE_SOBRE_DEMANDA => 'Informações Adicionais do Controle sobre a Demanda',
-            self::FIELDSET_INFO_ADICIONAL_REITERACAO_DEMANDA => 'Informações Adicionais da Solicitação da Demanda',
             self::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA => 'Informações Adicionais da Resposta da Demanda',
         ];
     }

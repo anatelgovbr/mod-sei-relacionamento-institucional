@@ -26,6 +26,7 @@ class MdRiCtrlDemSituacaoDTO extends InfraDTO
 		$this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'Descricao', 'descricao');
 		$this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM, 'Ordem', 'ordem');
 		$this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'SinConcluiFluxo', 'sin_conclui_fluxo');
+		$this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'SinRespostaAutomatica', 'sin_resposta_automatica');
         $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_STR, 'SinAtivo', 'sin_ativo');
 
         $this->configurarPK('IdMdRiCtrlDemSituacao', InfraDTO::$TIPO_PK_NATIVA);

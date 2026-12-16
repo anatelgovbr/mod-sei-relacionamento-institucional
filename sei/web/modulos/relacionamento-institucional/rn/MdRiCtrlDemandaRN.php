@@ -100,6 +100,8 @@ class MdRiCtrlDemandaRN extends InfraRN
 	 */
 	protected function excluirControlado(array $arrObjDTO): void
     {
+        // TODO: remover na 3.2.0 a limpeza das Solicitacoes antigas (ADR-RI-005).
+        (new MdRiSolicitacaoLegadaRN())->excluirPorControle(InfraArray::converterArrInfraDTO($arrObjDTO, 'IdMdRiCtrlDemanda'));
         $objBD = new MdRiCtrlDemandaBD($this->getObjInfraIBanco());
         foreach ($arrObjDTO as $objDTO) {
             $objBD->excluir($objDTO);
@@ -107,52 +109,126 @@ class MdRiCtrlDemandaRN extends InfraRN
 	}
 
 	/**
-	 * Grava nos Controles sobre a Demanda a Situação indicada em respostas de mérito, com a regra de conclusão de fluxo
+	 * Grava nos Controles sobre a Demanda a Situação das respostas de mérito, com a regra de conclusão de fluxo
 	 *
-	 * @param array $arrRespostas Itens com idCtrlDemanda, idTipoResposta e idSituacao
+	 * Com Situação parametrizada no Tipo de Controle, só a resposta nova grava, sempre com a Situação parametrizada.
+	 * Sem ela, vale a Situação indicada na resposta.
+	 *
+	 * @param array $arrRespostas Itens com idCtrlDemanda, idTipoResposta, idSituacao e bolNova
 	 * @return void
 	 */
 	protected function alterarSituacaoRespostaMeritoControlado(array $arrRespostas): void
 	{
-		$arrSituacaoPorCtrl = [];
+		$arrRespostaValida = [];
 		foreach ($arrRespostas as $arrItem) {
 			$numIdCtrl = (int)($arrItem['idCtrlDemanda'] ?? 0);
-			$numIdSit = (int)($arrItem['idSituacao'] ?? 0);
-			if ($numIdCtrl <= 0 || $numIdSit <= 0) {
+			if ($numIdCtrl <= 0) {
 				continue;
 			}
-			$arrSituacaoPorCtrl[$numIdCtrl] = ['idSituacao' => $numIdSit, 'idTipoResposta' => (int)($arrItem['idTipoResposta'] ?? 0)];
+			$arrRespostaValida[] = [
+				'idCtrlDemanda' => $numIdCtrl,
+				'idSituacao' => (int)($arrItem['idSituacao'] ?? 0),
+				'idTipoResposta' => (int)($arrItem['idTipoResposta'] ?? 0),
+				'bolNova' => !empty($arrItem['bolNova']),
+			];
+		}
+		if (count($arrRespostaValida) === 0) {
+			return;
+		}
+
+		$objTipoDTO = new MdRiTipoRespostaDTO();
+		$objTipoDTO->setNumIdTipoRespostaRelacionamentoInstitucional(array_values(array_unique(array_column($arrRespostaValida, 'idTipoResposta'))), InfraDTO::$OPER_IN);
+		$objTipoDTO->setStrSinMerito('S');
+		$objTipoDTO->retNumIdTipoRespostaRelacionamentoInstitucional();
+		$arrTipoMerito = InfraArray::indexarArrInfraDTO(MdRiTipoRespostaRN::getInstance()->listar($objTipoDTO), 'IdTipoRespostaRelacionamentoInstitucional');
+
+		$arrSituacaoAutomatica = $this->listarSituacaoAutomaticaPorControle(array_values(array_unique(array_column($arrRespostaValida, 'idCtrlDemanda'))));
+
+		$arrSituacaoPorCtrl = [];
+		foreach ($arrRespostaValida as $arrResposta) {
+			$numIdCtrl = $arrResposta['idCtrlDemanda'];
+			if (!isset($arrTipoMerito[$arrResposta['idTipoResposta']])) {
+				continue;
+			}
+
+			$numIdSit = $arrResposta['idSituacao'];
+			if (isset($arrSituacaoAutomatica[$numIdCtrl])) {
+				if (!$arrResposta['bolNova']) {
+					continue;
+				}
+				$numIdSit = $arrSituacaoAutomatica[$numIdCtrl];
+			}
+
+			if ($numIdSit > 0) {
+				$arrSituacaoPorCtrl[$numIdCtrl] = $numIdSit;
+			}
 		}
 		if (count($arrSituacaoPorCtrl) === 0) {
 			return;
 		}
 
-		$objTipoDTO = new MdRiTipoRespostaDTO();
-		$objTipoDTO->setNumIdTipoRespostaRelacionamentoInstitucional(array_values(array_unique(array_column($arrSituacaoPorCtrl, 'idTipoResposta'))), InfraDTO::$OPER_IN);
-		$objTipoDTO->setStrSinMerito('S');
-		$objTipoDTO->retNumIdTipoRespostaRelacionamentoInstitucional();
-		$arrTipoMerito = InfraArray::indexarArrInfraDTO(MdRiTipoRespostaRN::getInstance()->listar($objTipoDTO), 'IdTipoRespostaRelacionamentoInstitucional');
-
 		$objSitDTO = new MdRiCtrlDemSituacaoDTO();
-		$objSitDTO->setNumIdMdRiCtrlDemSituacao(array_values(array_unique(array_column($arrSituacaoPorCtrl, 'idSituacao'))), InfraDTO::$OPER_IN);
+		$objSitDTO->setNumIdMdRiCtrlDemSituacao(array_values(array_unique($arrSituacaoPorCtrl)), InfraDTO::$OPER_IN);
 		$objSitDTO->retNumIdMdRiCtrlDemSituacao();
 		$objSitDTO->retStrSinConcluiFluxo();
 		$objSituacaoBD = new MdRiCtrlDemSituacaoBD($this->getObjInfraIBanco());
 		$arrSituacao = InfraArray::indexarArrInfraDTO($objSituacaoBD->listar($objSitDTO), 'IdMdRiCtrlDemSituacao');
 
-		foreach ($arrSituacaoPorCtrl as $numIdCtrl => $arrSit) {
-			if (!isset($arrTipoMerito[$arrSit['idTipoResposta']]) || !isset($arrSituacao[$arrSit['idSituacao']])) {
+		foreach ($arrSituacaoPorCtrl as $numIdCtrl => $numIdSit) {
+			if (!isset($arrSituacao[$numIdSit])) {
 				continue;
 			}
 
-			$bolConcluiFluxo = ($arrSituacao[$arrSit['idSituacao']]->getStrSinConcluiFluxo() === 'S');
+			$bolConcluiFluxo = ($arrSituacao[$numIdSit]->getStrSinConcluiFluxo() === 'S');
 			$objDTO = new MdRiCtrlDemandaDTO();
 			$objDTO->setNumIdMdRiCtrlDemanda($numIdCtrl);
-			$objDTO->setNumIdMdRiCtrlDemSituacao($arrSit['idSituacao']);
+			$objDTO->setNumIdMdRiCtrlDemSituacao($numIdSit);
 			$objDTO->setStrSinConcluido($bolConcluiFluxo ? 'S' : 'N');
 			$objDTO->setDthDataConclusao($bolConcluiFluxo ? InfraData::getStrDataHoraAtual() : null);
 			$this->alterar($objDTO);
 		}
+	}
+
+	/**
+	 * Situação parametrizada para a resposta de mérito no Tipo de Controle de cada Controle sobre a Demanda
+	 *
+	 * @param int[] $arrIdCtrlDemanda
+	 * @return array<int, int> id do Controle => id da Situação; Controle sem Situação parametrizada fica de fora
+	 */
+	public function listarSituacaoAutomaticaPorControle(array $arrIdCtrlDemanda): array
+	{
+		if (count($arrIdCtrlDemanda) === 0) {
+			return [];
+		}
+
+		$objCtrlDTO = new MdRiCtrlDemandaDTO();
+		$objCtrlDTO->setNumIdMdRiCtrlDemanda($arrIdCtrlDemanda, InfraDTO::$OPER_IN);
+		$objCtrlDTO->retNumIdMdRiCtrlDemanda();
+		$objCtrlDTO->retNumIdTipoControleDemandaCadastro();
+		$arrObjCtrlDTO = (new MdRiCtrlDemandaBD($this->getObjInfraIBanco()))->listar($objCtrlDTO);
+
+		$arrIdTipoControle = array_values(array_unique(array_filter(InfraArray::converterArrInfraDTO($arrObjCtrlDTO, 'IdTipoControleDemandaCadastro'))));
+		if (count($arrIdTipoControle) === 0) {
+			return [];
+		}
+
+		$objSitDTO = new MdRiCtrlDemSituacaoDTO();
+		$objSitDTO->setNumIdTipoControleDemanda($arrIdTipoControle, InfraDTO::$OPER_IN);
+		$objSitDTO->setStrSinRespostaAutomatica('S');
+		$objSitDTO->setStrSinConcluiFluxo('S');
+		$objSitDTO->setStrSinAtivo('S');
+		$objSitDTO->retNumIdTipoControleDemanda();
+		$objSitDTO->retNumIdMdRiCtrlDemSituacao();
+		$arrIdSituacaoPorTipo = InfraArray::converterArrInfraDTO(MdRiCtrlDemSituacaoRN::getInstance()->listar($objSitDTO), 'IdMdRiCtrlDemSituacao', 'IdTipoControleDemanda');
+
+		$arrRet = [];
+		foreach ($arrObjCtrlDTO as $objCtrlDTO) {
+			$numIdTipoControle = (int)$objCtrlDTO->getNumIdTipoControleDemandaCadastro();
+			if (isset($arrIdSituacaoPorTipo[$numIdTipoControle])) {
+				$arrRet[(int)$objCtrlDTO->getNumIdMdRiCtrlDemanda()] = (int)$arrIdSituacaoPorTipo[$numIdTipoControle];
+			}
+		}
+		return $arrRet;
 	}
 
 	/**
@@ -207,6 +283,8 @@ class MdRiCtrlDemandaRN extends InfraRN
 		}
 
 		try {
+			// TODO: remover na 3.2.0 a limpeza das Solicitacoes antigas (ADR-RI-005).
+			(new MdRiSolicitacaoLegadaRN())->excluirPorCadastro($numIdCadastro);
 			$objBD = new MdRiCtrlDemandaBD($objBanco);
 			$objRelRN = new MdRiRelCtrlDemUnidRN();
 
@@ -293,6 +371,8 @@ class MdRiCtrlDemandaRN extends InfraRN
 				}
 			}
 
+			$this->_validarTipoDemandaObrigatorio($numIdCadastro, $arrTemporario, $arrExistIdx);
+
             $arrIdsMantidos = [];
             $arrTmpMap = [];
 
@@ -373,8 +453,13 @@ class MdRiCtrlDemandaRN extends InfraRN
 					}
 
 					if ($strSinConcluiFluxo === 'S') {
+						// Controle que ja estava concluido mantem a data de conclusao
+						$objExistente = $arrExistIdx[$numIdCtrlDemanda] ?? null;
+						$bolJaConcluido = $objExistente instanceof MdRiCtrlDemandaDTO
+							&& $objExistente->getStrSinConcluido() === 'S'
+							&& !InfraString::isBolVazia((string)$objExistente->getDthDataConclusao());
 						$objDTO->setStrSinConcluido('S');
-						$objDTO->setDthDataConclusao(InfraData::getStrDataHoraAtual());
+						$objDTO->setDthDataConclusao($bolJaConcluido ? $objExistente->getDthDataConclusao() : InfraData::getStrDataHoraAtual());
 					} else {
 						$objDTO->setStrSinConcluido('N');
 						$objDTO->setDthDataConclusao(null);
@@ -435,32 +520,14 @@ class MdRiCtrlDemandaRN extends InfraRN
 			$arrIdsBloqueadosExclusao = [];
 			foreach ($arrExistIdx as $numIdExist => $objExist) {
 				if (!in_array((int)$numIdExist, $arrIdsMantidos, true)) {
-					// Nao permite exclusao quando existe vinculo com Solicitacoes ou Respostas
+					// Nao permite exclusao quando existe vinculo com Respostas
 					$bolBloqueado = false;
 					try {
-						$objReitDTO = new MdRiRelReiteracaoDocumentoDTO();
-						$objReitDTO->setNumIdMdRiCtrlDemanda((int)$numIdExist);
-						$bolBloqueado = ((int)MdRiRelReiteracaoDocumentoRN::getInstance()->contar($objReitDTO) > 0);
-					} catch (Exception $eVincReit) {
+						$objRespDTO = new MdRiRespostaDTO();
+						$objRespDTO->setNumIdMdRiCtrlDemanda((int)$numIdExist);
+						$bolBloqueado = ((int)MdRiRespostaRN::getInstance()->contar($objRespDTO) > 0);
+					} catch (Exception $eVincRespDem) {
 						$bolBloqueado = false;
-					}
-					if (!$bolBloqueado) {
-						try {
-							$objRespDTO = new MdRiRespostaDTO();
-							$objRespDTO->setNumIdMdRiCtrlDemanda((int)$numIdExist);
-							$bolBloqueado = ((int)MdRiRespostaRN::getInstance()->contar($objRespDTO) > 0);
-						} catch (Exception $eVincRespDem) {
-							$bolBloqueado = false;
-						}
-					}
-					if (!$bolBloqueado) {
-						try {
-							$objRespReitDTO = new MdRiRespostaReiteracaoDTO();
-							$objRespReitDTO->setNumIdMdRiCtrlDemanda((int)$numIdExist);
-							$bolBloqueado = ((int)MdRiRespostaReiteracaoRN::getInstance()->contar($objRespReitDTO) > 0);
-						} catch (Exception $eVincRespReit) {
-							$bolBloqueado = false;
-						}
 					}
 					if ($bolBloqueado) {
 						$arrIdsBloqueadosExclusao[] = (int)$numIdExist;
@@ -506,5 +573,65 @@ class MdRiCtrlDemandaRN extends InfraRN
 
 			throw $objException;
 		}
+	}
+
+	/**
+	 * Recusa, antes de gravar, Controle novo sem Tipo de Demanda e Controle que perdeu o Tipo, quando o Grupo de
+	 * Parametrização da Demanda obriga o Tipo. Controle antigo que já estava sem Tipo passa, para não travar Demandas antigas.
+	 *
+	 * @param int $numIdCadastro
+	 * @param array $arrTemporario Itens do temporário, pela chave temporária
+	 * @param array<int, MdRiCtrlDemandaDTO> $arrExistIdx Controles gravados, pelo id
+	 * @return void
+	 * @throws InfraException
+	 */
+	private function _validarTipoDemandaObrigatorio(int $numIdCadastro, array $arrTemporario, array $arrExistIdx): void
+	{
+		$objInfraException = new InfraException();
+		$bolObrigatorio = null;
+		foreach ($arrTemporario as $strChaveTmp => $arrItem) {
+			if (!is_array($arrItem) || (int)($arrItem['idTipoDemanda'] ?? 0) > 0) {
+				continue;
+			}
+
+			$numIdCtrlDemanda = (isset($arrItem['id']) && is_numeric($arrItem['id'])) ? (int)$arrItem['id'] : (is_numeric((string)$strChaveTmp) ? (int)$strChaveTmp : 0);
+			$objExistente = $arrExistIdx[$numIdCtrlDemanda] ?? null;
+			if ($objExistente instanceof MdRiCtrlDemandaDTO && ((int)$objExistente->getNumIdTipoDemanda() <= 0 || !array_key_exists('idTipoDemanda', $arrItem))) {
+				continue;
+			}
+
+			$bolObrigatorio ??= $this->_isTipoDemandaObrigatorio($numIdCadastro);
+			if (!$bolObrigatorio) {
+				return;
+			}
+
+			$objInfraException->adicionarValidacao('Informe o Tipo de Demanda do Controle sobre a Demanda ' . utf8_decode((string)($arrItem['identificacao'] ?? '')) . '.');
+		}
+
+		$objInfraException->lancarValidacoes();
+	}
+
+	/**
+	 * Indica se o Grupo de Parametrização da Demanda obriga o Tipo de Demanda no Controle sobre a Demanda
+	 *
+	 * @param int $numIdCadastro
+	 * @return bool
+	 */
+	private function _isTipoDemandaObrigatorio(int $numIdCadastro): bool
+	{
+		$objCadastroDTO = new MdRiCadastroDTO();
+		$objCadastroDTO->setNumIdMdRiCadastro($numIdCadastro);
+		$objCadastroDTO->retNumIdGrupoParam();
+		$objCadastroDTO = (new MdRiCadastroRN())->consultar($objCadastroDTO);
+		if (!($objCadastroDTO instanceof MdRiCadastroDTO) || (int)$objCadastroDTO->getNumIdGrupoParam() <= 0) {
+			return false;
+		}
+
+		$objRegraDTO = new MdRiGrupoParamRegraDTO();
+		$objRegraDTO->setNumIdMdRiGrupoParametrizacao((int)$objCadastroDTO->getNumIdGrupoParam());
+		$objRegraDTO->setStrNomeCampoSei(MdRiGrupoParamRegraDTO::CAMPO_TIPO_DEMANDA);
+		$objRegraDTO->retStrSinObrigatorio();
+		$objRegraDTO = MdRiGrupoParamRegraRN::getInstance()->consultar($objRegraDTO);
+		return $objRegraDTO instanceof MdRiGrupoParamRegraDTO && $objRegraDTO->getStrSinObrigatorio() === 'S';
 	}
 }

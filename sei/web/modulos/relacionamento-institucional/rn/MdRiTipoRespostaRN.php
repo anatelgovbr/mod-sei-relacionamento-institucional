@@ -76,7 +76,6 @@ class MdRiTipoRespostaRN extends InfraRN {
 
 		//Init Vars
 		$countResp = 0;
-		$countReit = 0;
 
 		//Contando as Respostas
 		$objRespostaRelacionamentoInstitucionalDTO = new MdRiRespostaDTO();
@@ -85,16 +84,7 @@ class MdRiTipoRespostaRN extends InfraRN {
 		$objRespostaRelacionamentoInstitucionalRN = new MdRiRespostaRN();
 		$countResp = $objRespostaRelacionamentoInstitucionalRN->contar($objRespostaRelacionamentoInstitucionalDTO);
 
-		//Caso não seja usado nas respostas, verificar os tipos de Respostas na Resposta da Solicitação.
-		if($countResp == 0){
-			$objRespostaReitRelacionamentoInstitucionalDTO = new MdRiRespostaReiteracaoDTO();
-			$objRespostaReitRelacionamentoInstitucionalDTO->setNumIdTipoRespostaRI($objDTO->getNumIdTipoRespostaRelacionamentoInstitucional());
-
-			$objRespostaReitRelacionamentoInstitucionalRN = new MdRiRespostaReiteracaoRN();
-			$countReit = $objRespostaReitRelacionamentoInstitucionalRN->contar($objRespostaReitRelacionamentoInstitucionalDTO);
-		}
-
-		if($countResp > 0 || $countReit > 0){
+		if($countResp > 0){
 			$objInfraException->adicionarValidacao('A exclusão do tipo de resposta não é permitida, pois já existem registros vinculados.');
 		}
 	}

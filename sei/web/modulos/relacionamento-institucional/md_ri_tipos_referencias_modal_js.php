@@ -134,9 +134,13 @@
 			return;
 		}
 
+		if (mdRiTpRefFinalizado) {
+			return;
+		}
+
 		var objJanelaOrigem = mdRiTpRefModalObterJanelaOrigem();
-		if (!objJanelaOrigem || typeof objJanelaOrigem.mdRiTiposRefTemporarioSalvar !== 'function') {
-			mdRiTpRefModalExibirErro('Nao foi possivel salvar temporariamente o Tipo de Referencia.');
+		if (!objJanelaOrigem || typeof objJanelaOrigem.mdRiTiposRefGravar !== 'function') {
+			mdRiTpRefModalExibirErro('Nao foi possivel gravar a Referencia.');
 			return;
 		}
 
@@ -194,9 +198,14 @@
 			mdRiTpRefIdLinha = 'tmp_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000000);
 		}
 
+		// Evita gravar duas vezes enquanto o Ajax nao responde
 		mdRiTpRefFinalizado = true;
-		objJanelaOrigem.mdRiTiposRefTemporarioSalvar(mdRiTpRefIdLinha, objSalvar);
-		mdRiTpRefModalFechar();
+		objJanelaOrigem.mdRiTiposRefGravar(mdRiTpRefIdLinha, objSalvar, function () {
+			mdRiTpRefModalFechar();
+		}, function (strMensagem) {
+			mdRiTpRefFinalizado = false;
+			mdRiTpRefModalExibirErro(strMensagem);
+		});
 	}
 
 	function mdRiTpRefModalInit() {

@@ -158,88 +158,43 @@ class MdRiCadastroINT extends InfraINT
     }
 
     /**
-     * Monta select de Tipo de Contato
+     * Monta select dos Tipos de Contato vinculados ao Tipo de Controle de Demandas
      *
      * @param string $strPrimeiroItemValor
      * @param string $strPrimeiroItemDescricao
      * @param string|int|null $strValorItemSelecionado
+     * @param int $numIdTipoControleDemanda
      * @return string
      */
-    public static function montarSelectTipoContato(?string $strPrimeiroItemValor, ?string $strPrimeiroItemDescricao, $strValorItemSelecionado): string
+    public static function montarSelectTipoContato(?string $strPrimeiroItemValor, ?string $strPrimeiroItemDescricao, $strValorItemSelecionado, int $numIdTipoControleDemanda): string
     {
         $strPrimeiroItemValor = (string)$strPrimeiroItemValor;
         $strPrimeiroItemDescricao = (string)$strPrimeiroItemDescricao;
 
-        #Fazer a pesquisa
-        $objRelCritCadTipoContatoDTO = new MdRiRelCriterioCadastroTipoContatoDTO();
-        $objRelCritCadTipoContatoDTO->setNumIdCriterioCadastro(MdRiCriterioCadastroRN::ID_CRITERIO_CADASTRO);
-        $objRelCritCadTipoContatoDTO->retNumIdTipoContato();
-        $objRelCritCadTipoContatoDTO->retStrNomeTipoContato();
-
-        $objRelCritCadTipoContatoRN    = new MdRiRelCriterioCadastroTipoContatoRN();
-        $arrObjRelCritCadTipoContatoRN = $objRelCritCadTipoContatoRN->listar($objRelCritCadTipoContatoDTO);
-
-        return parent::montarSelectArrInfraDTO($strPrimeiroItemValor, $strPrimeiroItemDescricao, $strValorItemSelecionado, $arrObjRelCritCadTipoContatoRN, 'IdTipoContato', 'NomeTipoContato');
-
-    }
-
-    /**
-	 * Autocomplete de unidade (filtrada pelos critérios de cadastro).
-     *
-     * @param string $strPalavrasPesquisa Termo de pesquisa
-     * @return UnidadeDTO[]|UnidadeDTO
-     */
-    public static function unidadeAutoCompletar(?string $strPalavrasPesquisa)
-    {
-
-        //Buscar unidades do Criterio para cadastro
-        $objRelCriterioDemandaExternaUnidadeDTO = new MdRiRelCriterioCadastroUnidadeDTO();
-        $objRelCriterioDemandaExternaUnidadeDTO->retNumIdUnidade();
-        $objRelCriterioDemandaExternaUnidadeDTO->setNumIdCriterioCadastro(MdRiCriterioCadastroRN::ID_CRITERIO_CADASTRO);
-        $objRelCriterioDemandaExternaUnidadeRN     = new MdRiRelCriterioCadastroUnidadeRN();
-        $arrObjRelCriterioDemandaExternaUnidadeDTO = $objRelCriterioDemandaExternaUnidadeRN->listar($objRelCriterioDemandaExternaUnidadeDTO);
-        $arrIdUnidade                              = InfraArray::converterArrInfraDTO($arrObjRelCriterioDemandaExternaUnidadeDTO, 'IdUnidade');
-
-        $objUnidadeDTO = new UnidadeDTO();
-        $objUnidadeDTO->retTodos(true);
-        $objUnidadeDTO->setNumIdUnidade($arrIdUnidade, InfraDTO::$OPER_IN);
-        $objUnidadeDTO->setOrdStrSigla(InfraDTO::$TIPO_ORDENACAO_ASC);
-
-        $palavras = '%' . $strPalavrasPesquisa . '%';
-        $objUnidadeDTO->adicionarCriterio(array('Sigla','Descricao'),
-            array(InfraDTO::$OPER_LIKE,InfraDTO::$OPER_LIKE),
-            array($palavras ,$palavras),
-            InfraDTO::$OPER_LOGICO_OR);
-
-        $objUnidadeRN     = new UnidadeRN();
-        $arrObjUnidadeDTO = $objUnidadeRN->listarRN0127($objUnidadeDTO);
-
-        $strPalavrasPesquisa = trim($strPalavrasPesquisa);
-        if ($strPalavrasPesquisa != '') {
-            $ret                 = [];
-            $strPalavrasPesquisa = strtolower($strPalavrasPesquisa);
-            foreach ($arrObjUnidadeDTO as $objUnidadeDTO) {
-                    $objUnidadeDTO->setStrDescricao(UnidadeINT::formatarSiglaDescricao($objUnidadeDTO->getStrSigla(), $objUnidadeDTO->getStrDescricao()));
-                    $ret[] = $objUnidadeDTO;
-            }
-        } else {
-            $ret = $objUnidadeDTO;
+        $arrObjRelTipoControleContDTO = [];
+        if ($numIdTipoControleDemanda > 0) {
+            $objRelTipoControleContDTO = new MdRiRelTipoControleDemandaContDTO();
+            $objRelTipoControleContDTO->retNumIdTipoContato();
+            $objRelTipoControleContDTO->retStrNomeContato();
+            $objRelTipoControleContDTO->setNumIdTipoControleDemanda($numIdTipoControleDemanda);
+            $objRelTipoControleContDTO->setOrdStrNomeContato(InfraDTO::$TIPO_ORDENACAO_ASC);
+            $arrObjRelTipoControleContDTO = MdRiRelTipoControleDemandaContRN::getInstance()->listar($objRelTipoControleContDTO);
         }
 
-        return $ret;
+        return parent::montarSelectArrInfraDTO($strPrimeiroItemValor, $strPrimeiroItemDescricao, $strValorItemSelecionado, $arrObjRelTipoControleContDTO, 'IdTipoContato', 'NomeContato');
 
     }
 
     /**
-     * Gera XML com os dados do demandante selecionado
+     * Gera XML com os demandantes de todos os documentos do grid, sem repetir contato
      *
-     * @param int $idContato
+     * @param array $arrIdDocumento ids de documento recebidos do POST
      * @return string XML
      */
-    public static function gerarXmlDadosDemandante(?int $idDocumento): string
+    public static function gerarXmlDadosDemandante(array $arrIdDocumento): string
     {
-        $idDocumento = (int)$idDocumento;
-        $dados = array($idDocumento, false, false);
+        $arrIdDocumento = array_values(array_unique(array_filter(array_map(static fn($valor) => is_scalar($valor) ? (int)$valor : 0, $arrIdDocumento), static fn(int $numIdDocumento) => $numIdDocumento > 0)));
+        $dados = [$arrIdDocumento, false, false];
         $arrDadosGridDemandante = [];
 
         $objDemandaExternaRIRN  = new MdRiCadastroRN();
@@ -248,7 +203,9 @@ class MdRiCadastroINT extends InfraINT
         $xml = '<Dados>';
         if (is_array($arrDadosGridDemandante) && isset($arrDadosGridDemandante['msgErro']) && trim((string)$arrDadosGridDemandante['msgErro']) !== '') {
             $xml .= '<Mensagem>' . PaginaSEI::tratarHTML((string)$arrDadosGridDemandante['msgErro']) . '</Mensagem>';
-        } else if (is_array($arrDadosGridDemandante) && count($arrDadosGridDemandante) > 0) {
+            $arrDadosGridDemandante = $arrDadosGridDemandante['demandantes'] ?? [];
+        }
+        if (is_array($arrDadosGridDemandante) && count($arrDadosGridDemandante) > 0) {
             foreach ($arrDadosGridDemandante as $arrDados) {
                 // Envelopando cada registro com a tag <Demandante>
                 $xml .= '<Demandante>';
@@ -268,29 +225,20 @@ class MdRiCadastroINT extends InfraINT
     }
 
     /**
-     * Valida demandante e retorna XML com mensagem quando houver erro
+     * Valida todos os demandantes do grid e retorna XML com uma mensagem por demandante com pendência
      *
-     * @param int $idContato
+     * @param array $arrIdContato ids de contato recebidos do POST
      * @return string XML
      */
-    public static function retornaXmlValidarDemandante(?int $idContato): string
+    public static function retornaXmlValidarDemandantes(array $arrIdContato): string
     {
-        $idContato = (int)$idContato;
-        $arrId = array($idContato);
-        $dados = array($arrId, false, true);
-        $arrDadosGridDemandante = [];
-
-        $objDemandaExternaRIRN  = new MdRiCadastroRN();
-        $arrRet = $objDemandaExternaRIRN->preencherDadosDemandante($dados);
-
-            $camposNulos = $arrRet[0];
+        $arrIdContato = array_values(array_unique(array_filter(array_map(static fn($valor) => is_scalar($valor) ? (int)$valor : 0, $arrIdContato), static fn(int $numIdContato) => $numIdContato > 0)));
+        $arrMensagens = (new MdRiCadastroRN())->validarDemandantes($arrIdContato);
 
         $xml = '<Dados>';
-
-        if($camposNulos){
-            $xml .= '<Mensagem>'.$arrRet[1].'</Mensagem>';
+        if (count($arrMensagens) > 0) {
+            $xml .= '<Mensagem>' . PaginaSEI::tratarHTML(implode("\n\n", array_map('rtrim', $arrMensagens))) . '</Mensagem>';
         }
-
         $xml .= '</Dados>';
 
         return $xml;
@@ -410,6 +358,79 @@ class MdRiCadastroINT extends InfraINT
         $objDocumentoDTO = $objDocumentoRN->consultarRN0005($objDocumentoDTO);
 
         return $objDocumentoDTO !== null ? (string)$objDocumentoDTO->getStrProtocoloDocumentoFormatado() : '';
+    }
+
+    /**
+     * Gera o XML da validacao do Numero SEI (AJAX md_ri_validar_numero_sei)
+     *
+     * @param array $arrParamentros
+     * @return string
+     */
+    public static function gerarXMLValidacaoNumeroSEI($arrParamentros)
+    {
+        $objNumeroSeiValidacaoRN = new MdRiNumeroSeiValidacaoRN();
+        $retorno = $objNumeroSeiValidacaoRN->validarNumeroSei($arrParamentros);
+        $objDocumentoDTO = $retorno['objDocumentoDTO'];
+        $demandaExt = isset($arrParamentros['tela']) && $arrParamentros['tela'] == MdRiNumeroSeiValidacaoRN::TELA_DEMANDA_EXTERNA;
+        $arrayDemandantes = [];
+
+        $xml = '<Documento>\n';
+
+        if (!InfraString::isBolVazia($retorno['msg'])) {
+            $xml .= '<MsgErro>' . $retorno['msg'] . '</MsgErro>\n';
+        }
+
+        if ($retorno['valido']) {
+            $xml .= '<NomeTipoDocumento>' . $objDocumentoDTO->getStrNomeSerie() . '</NomeTipoDocumento>\n';
+            $xml .= '<IdTipoDocumento>' . $objDocumentoDTO->getNumIdSerie() . '</IdTipoDocumento>\n';
+            $xml .= '<StaProtocoloDocumento>' . $objDocumentoDTO->getStrStaProtocoloProtocolo() . '</StaProtocoloDocumento>\n';
+            $xml .= '<DataDocumento>' . $objDocumentoDTO->getDtaGeracaoProtocolo() . '</DataDocumento>\n';
+            $xml .= '<IdDocumento>' . $objDocumentoDTO->getDblIdDocumento() . '</IdDocumento>\n';
+
+            if ($demandaExt) {
+                $objDemandaExternaRIRN = new MdRiCadastroRN();
+                $arrayDados = [$objDocumentoDTO->getDblIdDocumento(), false, false];
+                $arrayDemandantes = $objDemandaExternaRIRN->preencherDadosDemandante($arrayDados);
+
+                if (is_array($arrayDemandantes) && isset($arrayDemandantes['msgErro']) && trim((string)$arrayDemandantes['msgErro']) !== '') {
+                    $xml .= '<MsgErro>' . PaginaSEI::tratarHTML((string)$arrayDemandantes['msgErro']) . '</MsgErro>\n';
+                    $arrayDemandantes = [];
+                }
+            }
+
+            if (is_array($arrayDemandantes) && count($arrayDemandantes) > 0) {
+                foreach ($arrayDemandantes as $arrayDemandante) {
+                    $xml .= '<Demandante>';
+                    $xml .= '<IdContato>' . $arrayDemandante['idContato'] . '</IdContato>\n';
+                    $xml .= '<PJ>' . $arrayDemandante['PJ'] . '</PJ>\n';
+                    $xml .= '<TipoContato>' . $arrayDemandante['tipoContato'] . '</TipoContato>\n';
+                    $xml .= '<NomeContato>' . $arrayDemandante['nomeContato'] . '</NomeContato>\n';
+                    $xml .= '<UfContato>' . $arrayDemandante['ufContato'] . '</UfContato>\n';
+                    $xml .= '<MunicipioContato>' . $arrayDemandante['municipioContato'] . '</MunicipioContato>\n';
+                    $xml .= '<UrlDemandante>' . $arrayDemandante['urlDemandante'] . '</UrlDemandante>\n';
+                    $xml .= '</Demandante>';
+                }
+            }
+        }
+
+        $xml .= '</Documento>';
+
+        return $xml;
+    }
+
+    /**
+     * Gera o XML da data calculada (AJAX md_ri_calcular_dias_uteis)
+     *
+     * @param string|null $data
+     * @return string
+     */
+    public static function gerarXMLDataCalculada($data): string
+    {
+        $xml = '<Documento>\n';
+        $xml .= '<DataCalculada>' . $data . '</DataCalculada>\n';
+        $xml .= '</Documento>';
+
+        return $xml;
     }
 
 }

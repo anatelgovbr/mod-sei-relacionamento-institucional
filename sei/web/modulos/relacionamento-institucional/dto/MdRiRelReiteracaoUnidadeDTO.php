@@ -1,53 +1,30 @@
 <?php
 
-    require_once dirname(__FILE__) . '/../../../SEI.php';
+require_once dirname(__FILE__) . '/../../../SEI.php';
+
+/**
+ * DTO minimo das unidades da Solicitacao antiga (md_ri_rel_reit_unid), usado so na exclusao de Demanda e de Controle sobre a Demanda
+ *
+ * TODO: remover na 3.2.0, junto com as tabelas de Solicitacao (ADR-RI-005).
+ */
+class MdRiRelReiteracaoUnidadeDTO extends InfraDTO
+{
+    /**
+     * @return string
+     */
+    public function getStrNomeTabela(): string
+    {
+        return 'md_ri_rel_reit_unid';
+    }
 
     /**
-     * @since  05/09/2016
-     * @author André Luiz <andre.luiz@castgroup.com.br>
+     * @return void
      */
-    class MdRiRelReiteracaoUnidadeDTO extends InfraDTO
+    public function montar(): void
     {
+        $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM, 'IdMdRiRelReitUnid', 'id_md_ri_rel_reit_unid');
+        $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM, 'IdMdRiRelReitDoc', 'id_md_ri_rel_reit_doc');
 
-        public function getStrNomeTabela()
-        {
-            return 'md_ri_rel_reit_unid';
-        }
-
-        public function montar()
-        {
-            $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM,
-                                           'IdRelReitUnid',
-                                           'id_md_ri_rel_reit_unid');
-
-            $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM,
-                                           'IdRelReitDoc',
-                                           'id_md_ri_rel_reit_doc');
-
-            $this->adicionarAtributoTabela(InfraDTO::$PREFIXO_NUM,
-                                           'IdUnidade',
-                                           'id_unidade');
-
-            $this->configurarPK('IdRelReitUnid', InfraDTO::$TIPO_PK_NATIVA);
-            
-            $this->configurarFK('IdRelReitDoc', 'md_ri_rel_reit_doc r', 'r.id_md_ri_rel_reit_doc');
-            $this->configurarFK('IdUnidade', 'unidade u', 'u.id_unidade');
-            
-            $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_STR,
-            		'SiglaUnidade',
-            		'u.sigla',
-            		'unidade u');
-
-            $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_STR,
-                'DescricaoUnidade',
-                'u.descricao',
-                'unidade u');
-            
-            $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_NUM,
-            		'IdMdRiCadastro',
-            		'r.id_md_ri_cadastro',
-            		'md_ri_rel_reit_doc r');
-            
-        }
-        
+        $this->configurarPK('IdMdRiRelReitUnid', InfraDTO::$TIPO_PK_NATIVA);
     }
+}

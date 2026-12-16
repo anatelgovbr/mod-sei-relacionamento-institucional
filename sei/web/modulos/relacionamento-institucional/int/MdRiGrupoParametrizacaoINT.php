@@ -199,6 +199,12 @@ class MdRiGrupoParametrizacaoINT extends InfraINT
                 'exibir' => 'N',
                 'obrigatorio' => 'N',
             ],
+            // Grupo sem a regra mantém o Tipo de Demanda opcional
+            MdRiGrupoParamRegraDTO::CAMPO_TIPO_DEMANDA => [
+                'nome' => MdRiGrupoParamRegraDTO::CAMPO_TIPO_DEMANDA,
+                'exibir' => 'S',
+                'obrigatorio' => 'N',
+            ],
         ];
 
         // Carrega as regras do formulário do Grupo
