@@ -32,9 +32,6 @@
     // URL AJAX para validar número SEI
     $strUrlAjaxNumeroSEI = SessaoSEI::getInstance()->assinarLink('controlador_ajax.php?acao_ajax=md_ri_validar_numero_sei');
 
-    // URL AJAX para calcular dias úteis
-    $strUrlAjaxCalcularDiasUteis = SessaoSEI::getInstance()->assinarLink('controlador_ajax.php?acao_ajax=md_ri_calcular_dias_uteis');
-
     $strUrlCancelar = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_cadastro_listar&id_procedimento=' . $idProcedimento);
 
     //URL - Recarregamento Tabela Demandante
@@ -68,6 +65,11 @@
 	$strUrlCtrlDemCtxSet = SessaoSEI::getInstance()->assinarLink('controlador_ajax.php?acao_ajax=md_ri_ctrl_demanda_ctx_set');
 
 	$strUrlIconeInfoAdd = RelacionamentoInstitucionalIntegracao::ICONES . 'icone_info_adicional.svg';
+
+	// Respostas (modais de inclusao e listagem por item)
+	$strUrlRespostaModal = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_resposta_modal');
+	$strUrlRespostaCtxSet = SessaoSEI::getInstance()->assinarLink('controlador_ajax.php?acao_ajax=md_ri_resposta_ctx_set');
+	$strUrlRespostaListaModal = SessaoSEI::getInstance()->assinarLink('controlador.php?acao=md_ri_resposta_listar');
 ?>
 <script>
 	var mdRiUrlInfoAddModal = '<?= $strUrlInfoAddModal ?>';
@@ -89,7 +91,6 @@
 		DEMANDANTE: '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_DEMANDANTE ?>',
 		DETALHES_GERAIS: '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_DETALHES_GERAIS ?>',
 		CONTROLE_DEMANDA: '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_CONTROLE_SOBRE_DEMANDA ?>',
-		REITERACAO: '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_REITERACAO_DEMANDA ?>',
 		RESPOSTA: '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA ?>'
 	};
 
@@ -99,6 +100,22 @@
 	// Controle sobre a Demanda - temporário (grid + modal)
 	var mdRiCtrlDemandas = {};
 	var mdRiCtrlDemIdRascunhoInclusao = null;
+
+	// Respostas - temporários dos fieldsets (só existem na edição)
+	var mdRiUrlRespostaModal = '<?= $strUrlRespostaModal ?>';
+	var mdRiUrlRespostaCtxSet = '<?= $strUrlRespostaCtxSet ?>';
+	var mdRiUrlRespostaListaModal = '<?= $strUrlRespostaListaModal ?>';
+	var mdRiDirSvgModulo = '<?= RelacionamentoInstitucionalIntegracao::ICONES ?>';
+	var mdRiIdCadastroResposta = '<?= (int)$idDemandaExterna ?>';
+	var mdRiRespTelaConst = {
+		tipoDemanda: 'D',
+		modoInclusao: 'I',
+		modoAlteracao: 'A',
+		modoConsulta: 'C'
+	};
+	var mdRiRespTelaRespDemanda = {};
+	var mdRiRespTelaIdCtrlPreSelecionado = '';
+	var mdRiRespTelaIdCtrlListagem = '';
 
     var mdRiIdTipoControleDemandaInicial = <?= (int)$numIdTipoControleDemandaInicial ?>;
     var mdRiValidarNumeroSeiAutomatico = <?= $bolValidarNumeroSeiAutomatico ? 'true' : 'false' ?>;
@@ -128,6 +145,7 @@
     var objTabelaDinamicaTipoControle = null;
     var objTabelaDinamicaLocalidades = null;
 	var objTabelaDinamicaLocal = null;
+	var mdRiLocalIdEdicao = null;
 
 	/**
 	 * Inicializa componentes da tela
@@ -182,6 +200,7 @@
 		}
 
 		mdRiCtrlDemandaInit();
+		mdRiRespostaInit();
 		mdRiRecarregarArvoreSeNecessario();
 
 		// A entrada do grid abre vazia mesmo sem parametrização de tipos, que é quando o
@@ -723,8 +742,8 @@
 			var strIdCtrlDemanda = objCtrlDemandaItem.id ? objCtrlDemandaItem.id : strChaveCtrlDemandaGrid;
 			tr.insertCell(0).innerText = strIdCtrlDemanda;
 			tr.cells[0].style.display = 'none';
-			tr.insertCell(1).innerText = objCtrlDemandaItem.identificacao || '';
-			tr.insertCell(2).innerText = objCtrlDemandaItem.documentoNumero || '';
+			tr.insertCell(1).innerText = objCtrlDemandaItem.documentoNumero || '';
+			tr.insertCell(2).innerText = objCtrlDemandaItem.identificacao || '';
 			tr.insertCell(3).innerText = objCtrlDemandaItem.unidadesNomes || '';
 			tr.insertCell(4).innerText = mdRiSemPrazoResposta(objCtrlDemandaItem.sinPrazoResposta) ? 'Sem prazo' : mdRiCtrlDemandaFormatarData(objCtrlDemandaItem.dtaFinal || '');
 			tr.insertCell(5).innerText = objCtrlDemandaItem.unidCoordNome || '';
@@ -733,18 +752,18 @@
 			tr.insertCell(6).innerText = objCtrlDemandaItem.tipoDemandaNome || '';
 			tr.insertCell(7).innerText = objCtrlDemandaItem.situacaoNome || '';
 			var objCelAcoes = tr.insertCell(8);
-			objCelAcoes.style.whiteSpace = 'nowrap';
 			objCelAcoes.innerHTML = ''
 				+ '<img src="' + mdRiDirSvgGlobal + '/consultar.svg?' + mdRiIconeVersao + '" '
 				+ 'class="infraImg" style="cursor:pointer" '
 				+ 'alt="Consultar" title="Consultar" '
 				+ 'onclick="mdRiCtrlDemandaAbrirModalConsulta(\'' + strIdCtrlDemanda + '\');" />'
-				+ '&nbsp;'
+				+ ' '
 				+ '<img src="' + mdRiDirSvgGlobal + '/alterar.svg?' + mdRiIconeVersao + '" '
 				+ 'class="infraImg" style="cursor:pointer" '
 				+ 'alt="Alterar" title="Alterar" '
 				+ 'onclick="mdRiCtrlDemandaAbrirModalEdicao(\'' + strIdCtrlDemanda + '\');" />'
-				+ '&nbsp;'
+				+ ' '
+				+ mdRiRespostaMontarBotaoCtrlDemanda(strChaveCtrlDemandaGrid)
 				+ '<img src="' + mdRiDirSvgGlobal + '/remover.svg?' + mdRiIconeVersao + '" '
 				+ 'class="infraImg" style="cursor:pointer" '
 				+ 'alt="Remover" title="Remover" '
@@ -811,6 +830,8 @@
 		mdRiCtrlDemandas[idLinha] = obj;
 		mdRiCtrlDemandaSalvarHidden();
 		mdRiCtrlDemandaRenderGrid();
+		// A Identificação exibida nas Respostas vem do item
+		mdRiRespostaRenderGridDemanda();
 		return idLinha;
 	}
 
@@ -882,12 +903,518 @@
 		if (!mdRiCtrlDemandas[id]) {
 			return;
 		}
+		if (mdRiRespostaCtrlDemandaTemResposta(id)) {
+			alert('Há resposta vinculada a esta demanda. Remova a resposta antes de remover a demanda.');
+			return;
+		}
 		delete mdRiCtrlDemandas[id];
 		if (mdRiCtrlDemIdRascunhoInclusao && String(mdRiCtrlDemIdRascunhoInclusao) === String(id)) {
 			mdRiCtrlDemIdRascunhoInclusao = null;
 		}
 		mdRiInfoAddTemporarioRemover(mdRiInfoAddFieldset.CONTROLE_DEMANDA, String(id));
 		mdRiCtrlDemandaSalvarHidden();
+		mdRiCtrlDemandaRenderGrid();
+	}
+
+	// =============================
+	// Respostas (fieldsets + modais), só na edição
+	// =============================
+
+	/**
+	 * Indica se a tela tem os fieldsets de Respostas
+	 *
+	 * @returns {boolean}
+	 */
+	function mdRiRespostaHabilitada() {
+		return !!document.getElementById('fldRespDemanda');
+	}
+
+	/**
+	 * Clona objeto simples para evitar compartilhamento de referência
+	 *
+	 * @param {*} obj
+	 * @returns {*}
+	 */
+	function mdRiRespTelaClonarObjeto(obj) {
+		if (obj === null || obj === undefined) {
+			return obj;
+		}
+		try {
+			return JSON.parse(JSON.stringify(obj));
+		} catch (e) {
+			return obj;
+		}
+	}
+
+	/**
+	 * Move os valores temporários de InfoAdd de uma chave para outra
+	 *
+	 * @param {string} strFieldset
+	 * @param {string} strChaveAntiga
+	 * @param {string} strChaveNova
+	 */
+	function mdRiInfoAddTemporarioMigrarChave(strFieldset, strChaveAntiga, strChaveNova) {
+		strChaveAntiga = String(strChaveAntiga || '');
+		strChaveNova = String(strChaveNova || '');
+		if (!strChaveAntiga || !strChaveNova || strChaveAntiga === strChaveNova) {
+			return;
+		}
+		var val = mdRiInfoAddTemporarioGet(strFieldset, strChaveAntiga);
+		if (!val) {
+			return;
+		}
+		if (!mdRiInfoAddTemporarioGet(strFieldset, strChaveNova)) {
+			mdRiInfoAddTemporarioSet(strFieldset, strChaveNova, val);
+		}
+		mdRiInfoAddTemporarioRemover(strFieldset, strChaveAntiga);
+	}
+
+	/**
+	 * Lê o mapa de respostas de um hidden
+	 *
+	 * @param {string} strIdHidden
+	 * @returns {Object}
+	 */
+	function mdRiRespostaLerHidden(strIdHidden) {
+		var hdn = document.getElementById(strIdHidden);
+		if (!hdn || !hdn.value) {
+			return {};
+		}
+		try {
+			var obj = JSON.parse(String(hdn.value));
+			var mapa = (obj && obj.respostas) ? obj.respostas : {};
+			if (typeof mapa !== 'object' || Object.prototype.toString.call(mapa) === '[object Array]') {
+				return {};
+			}
+			return mapa;
+		} catch (e) {
+			return {};
+		}
+	}
+
+	/**
+	 * Grava o mapa de respostas no hidden
+	 *
+	 * @param {string} strIdHidden
+	 * @param {Object} mapa
+	 */
+	function mdRiRespostaGravarHidden(strIdHidden, mapa) {
+		mdRiMarcarAlterado();
+
+		var hdn = document.getElementById(strIdHidden);
+		if (!hdn) {
+			return;
+		}
+		try {
+			hdn.value = JSON.stringify({ respostas: mapa || {} });
+		} catch (e) {
+			hdn.value = '';
+		}
+	}
+
+	/**
+	 * Persiste as Respostas à Demanda no hidden
+	 */
+	function mdRiRespostaSalvarHiddenDemanda() {
+		mdRiRespostaGravarHidden('hdnRespostasDemandaJson', mdRiRespTelaRespDemanda);
+	}
+
+	/**
+	 * Identificação do item do Controle sobre a Demanda vinculado à resposta
+	 *
+	 * @param {Object} objResposta
+	 * @returns {string}
+	 */
+	function mdRiRespostaIdentificacaoCtrl(objResposta) {
+		var objCtrl = mdRiCtrlDemandaTemporarioGet(objResposta && objResposta.idCtrlDemanda ? objResposta.idCtrlDemanda : '');
+		return objCtrl ? String(objCtrl.identificacao || '') : '';
+	}
+
+	/**
+	 * Monta o HTML dos ícones de ação de uma linha de resposta
+	 *
+	 * @param {string} strTipo
+	 * @param {string} strChave
+	 * @param {string} strDetalhar
+	 * @returns {string}
+	 */
+	function mdRiRespostaMontarAcoes(strTipo, strChave, strDetalhar) {
+		return ''
+			+ '<img src="' + mdRiDirSvgGlobal + '/consultar.svg?' + mdRiIconeVersao + '" class="infraImg" style="cursor:pointer" '
+			+ 'alt="Consultar Resposta" title="Consultar Resposta" onclick="mdRiRespostaAbrirModalConsulta(\'' + strTipo + '\',\'' + strChave + '\');" />'
+			+ ' '
+			+ '<img src="' + mdRiDirSvgGlobal + '/alterar.svg?' + mdRiIconeVersao + '" class="infraImg" style="cursor:pointer" '
+			+ 'alt="Alterar Resposta" title="Alterar Resposta" onclick="mdRiRespostaAbrirModalEdicao(\'' + strTipo + '\',\'' + strChave + '\');" />'
+			+ ' '
+			+ strDetalhar
+			+ '<img src="' + mdRiDirSvgGlobal + '/remover.svg?' + mdRiIconeVersao + '" class="infraImg" style="cursor:pointer" '
+			+ 'alt="Remover Resposta" title="Remover Resposta" onclick="mdRiRespostaRemover(\'' + strTipo + '\',\'' + strChave + '\');" />';
+	}
+
+	/**
+	 * Renderiza o grid de Respostas à Demanda
+	 */
+	function mdRiRespostaRenderGridDemanda() {
+		var tb = document.getElementById('tbRespostasDemanda');
+		if (!tb || !tb.tBodies || tb.tBodies.length === 0) {
+			return;
+		}
+		var tbody = tb.tBodies[0];
+		while (tbody.rows.length > 0) {
+			tbody.deleteRow(0);
+		}
+		var bolTemLinha = false;
+		for (var k in mdRiRespTelaRespDemanda) {
+			if (!mdRiRespTelaRespDemanda.hasOwnProperty(k) || !mdRiRespTelaRespDemanda[k]) {
+				continue;
+			}
+			var it = mdRiRespTelaRespDemanda[k];
+			bolTemLinha = true;
+			var tr = tbody.insertRow(-1);
+			tr.insertCell(0).innerText = mdRiRespostaIdentificacaoCtrl(it);
+			mdRiPreencherCelulaDocumento(tr.insertCell(1), it.numeroSei, it.idDocumento);
+			tr.insertCell(2).innerText = mdRiFormatarDataParaExibicao(String(it.dataDocumento || ''));
+			tr.insertCell(3).innerText = String(it.tipoRespostaNome || '');
+			tr.insertCell(4).innerText = String(it.dtaOperacao || '');
+			tr.insertCell(5).innerText = String(it.siglaUsuario || '');
+			tr.insertCell(6).innerText = String(it.siglaUnidade || '');
+			tr.insertCell(7).innerHTML = mdRiRespostaMontarAcoes(mdRiRespTelaConst.tipoDemanda, String(k), mdRiRespostaMontarBotaoDetalharDemanda(it));
+		}
+		tb.style.display = bolTemLinha ? '' : 'none';
+	}
+
+	/**
+	 * Lista as Respostas à Demanda de um item do Controle sobre a Demanda
+	 *
+	 * @param {string} strIdCtrl
+	 * @returns {Array<Object>}
+	 */
+	function mdRiRespostaListarPorCtrlDemanda(strIdCtrl) {
+		strIdCtrl = String(strIdCtrl || '');
+		var arr = [];
+		for (var k in mdRiRespTelaRespDemanda) {
+			if (mdRiRespTelaRespDemanda.hasOwnProperty(k) && mdRiRespTelaRespDemanda[k]
+				&& String(mdRiRespTelaRespDemanda[k].idCtrlDemanda || '') === strIdCtrl) {
+				arr.push(mdRiRespTelaRespDemanda[k]);
+			}
+		}
+		return arr;
+	}
+
+	/**
+	 * Indica se o item do Controle sobre a Demanda tem resposta no grid, salva ou não
+	 *
+	 * @param {string} strIdCtrl
+	 * @returns {boolean}
+	 */
+	function mdRiRespostaCtrlDemandaTemResposta(strIdCtrl) {
+		return mdRiRespostaListarPorCtrlDemanda(strIdCtrl).length > 0;
+	}
+
+	/**
+	 * Ícone Nova Resposta ou Listar Respostas na linha do Controle sobre a Demanda
+	 *
+	 * @param {string} strIdCtrl
+	 * @returns {string}
+	 */
+	function mdRiRespostaMontarBotaoCtrlDemanda(strIdCtrl) {
+		if (!mdRiRespostaHabilitada()) {
+			return '';
+		}
+		var bolListar = mdRiRespostaListarPorCtrlDemanda(strIdCtrl).length > 0;
+		var strTitulo = bolListar ? 'Listar Respostas' : 'Nova Resposta';
+		var strAcao = bolListar
+			? 'mdRiRespostaAbrirModalListagem(\'' + strIdCtrl + '\');'
+			: 'mdRiRespostaAbrirModalInclusao(\'' + mdRiRespTelaConst.tipoDemanda + '\',\'' + strIdCtrl + '\');';
+		return '<img src="' + mdRiDirSvgModulo + 'responder.svg?' + mdRiIconeVersao + '" '
+			+ 'class="infraImg" style="cursor:pointer;width:24px;height:auto" '
+			+ 'alt="' + strTitulo + '" title="' + strTitulo + '" '
+			+ 'onclick="' + strAcao + '" />'
+			+ ' ';
+	}
+
+	/**
+	 * Itens do Controle sobre a Demanda que o modal de Resposta oferece para seleção
+	 * (os da tela, inclusive os ainda não salvos)
+	 *
+	 * @returns {Array<Object>}
+	 */
+	function mdRiRespostaListarDemandasModal() {
+		var arr = [];
+		for (var k in mdRiCtrlDemandas) {
+			if (!mdRiCtrlDemandas.hasOwnProperty(k) || !mdRiCtrlDemandas[k] || String(mdRiCtrlDemandas[k].rascunho || '') === 'S') {
+				continue;
+			}
+			var it = mdRiCtrlDemandas[k];
+			arr.push({
+				id: String(k),
+				identificacao: String(it.identificacao || ''),
+				documentoNumero: String(it.documentoNumero || ''),
+				tipoDemandaNome: String(it.tipoDemandaNome || ''),
+				dataFinal: mdRiSemPrazoResposta(it.sinPrazoResposta) ? 'Sem prazo' : mdRiCtrlDemandaFormatarData(it.dtaFinal || ''),
+				unidCoordNome: String(it.unidCoordNome || ''),
+				resumo: String(it.resumo || '')
+			});
+		}
+		return arr;
+	}
+
+	/**
+	 * Item que o modal de inclusão abre já marcado
+	 *
+	 * @returns {string}
+	 */
+	function mdRiRespostaObterCtrlPreSelecionado() {
+		return String(mdRiRespTelaIdCtrlPreSelecionado || '');
+	}
+
+	/**
+	 * Item cujas respostas o modal de listagem exibe
+	 *
+	 * @returns {string}
+	 */
+	function mdRiRespostaObterCtrlListagem() {
+		return String(mdRiRespTelaIdCtrlListagem || '');
+	}
+
+	/**
+	 * Obtém Resposta à Demanda do temporário
+	 *
+	 * @param {string} strIdLinha
+	 * @returns {Object|null}
+	 */
+	function mdRiRespostaDemandaTemporarioGet(strIdLinha) {
+		strIdLinha = String(strIdLinha || '');
+		return (strIdLinha && mdRiRespTelaRespDemanda[strIdLinha]) ? mdRiRespTelaRespDemanda[strIdLinha] : null;
+	}
+
+	/**
+	 * Salva uma Resposta à Demanda no temporário
+	 *
+	 * @param {string} strIdLinha
+	 * @param {Object} obj
+	 * @returns {string}
+	 */
+	function mdRiRespostaDemandaTemporarioSalvar(strIdLinha, obj) {
+		return mdRiRespostaDemandaTemporarioSalvarLote(strIdLinha, [obj || {}], mdRiInfoAddFieldset.RESPOSTA, null);
+	}
+
+	/**
+	 * Salva no temporário a resposta para cada item selecionado no modal
+	 *
+	 * @param {string} strIdLinhaOrigem
+	 * @param {Array<Object>} arrItens
+	 * @param {string} strFieldsetInfoAdd
+	 * @param {Object|null} objInfoAddValores
+	 * @returns {string}
+	 */
+	function mdRiRespostaDemandaTemporarioSalvarLote(strIdLinhaOrigem, arrItens, strFieldsetInfoAdd, objInfoAddValores) {
+		strIdLinhaOrigem = String(strIdLinhaOrigem || '');
+		arrItens = (arrItens && Object.prototype.toString.call(arrItens) === '[object Array]') ? arrItens : [];
+		strFieldsetInfoAdd = String(strFieldsetInfoAdd || mdRiInfoAddFieldset.RESPOSTA);
+
+		var objInfoAddBase = (objInfoAddValores && typeof objInfoAddValores === 'object') ? objInfoAddValores : mdRiInfoAddTemporarioGet(strFieldsetInfoAdd, strIdLinhaOrigem);
+		var bolInfoAddTemValor = false;
+		if (objInfoAddBase && typeof objInfoAddBase === 'object') {
+			for (var kIa in objInfoAddBase) {
+				if (objInfoAddBase.hasOwnProperty(kIa) && objInfoAddBase[kIa] !== null && objInfoAddBase[kIa] !== '') {
+					bolInfoAddTemValor = true;
+					break;
+				}
+			}
+		}
+
+		var arrChavesNovas = [];
+		var mapaChaves = {};
+		for (var i = 0; i < arrItens.length; i++) {
+			var obj = arrItens[i] || {};
+			var strChaveRegistro = obj.chaveRegistro ? String(obj.chaveRegistro) : '';
+			if (!strChaveRegistro || mapaChaves[strChaveRegistro]) {
+				continue;
+			}
+			mapaChaves[strChaveRegistro] = true;
+			arrChavesNovas.push(strChaveRegistro);
+
+			if (mdRiRespTelaRespDemanda[strIdLinhaOrigem] && mdRiRespTelaRespDemanda[strIdLinhaOrigem].id && !obj.id) {
+				obj.id = mdRiRespTelaRespDemanda[strIdLinhaOrigem].id;
+			}
+
+			mdRiRespTelaRespDemanda[strChaveRegistro] = obj;
+
+			if (bolInfoAddTemValor) {
+				mdRiInfoAddTemporarioSet(strFieldsetInfoAdd, strChaveRegistro, mdRiRespTelaClonarObjeto(objInfoAddBase));
+			}
+		}
+
+		if (strIdLinhaOrigem && !mapaChaves[strIdLinhaOrigem]) {
+			delete mdRiRespTelaRespDemanda[strIdLinhaOrigem];
+			mdRiInfoAddTemporarioRemover(strFieldsetInfoAdd, strIdLinhaOrigem);
+		}
+
+		if (!bolInfoAddTemValor) {
+			for (var r = 0; r < arrChavesNovas.length; r++) {
+				if (arrChavesNovas[r] !== strIdLinhaOrigem) {
+					mdRiInfoAddTemporarioRemover(strFieldsetInfoAdd, arrChavesNovas[r]);
+				}
+			}
+		}
+
+		mdRiRespostaSalvarHiddenDemanda();
+		mdRiRespostaRenderGridDemanda();
+		mdRiCtrlDemandaRenderGrid();
+		return (arrChavesNovas.length > 0) ? arrChavesNovas[0] : strIdLinhaOrigem;
+	}
+
+	/**
+	 * Registra o contexto no servidor e abre o modal de Resposta
+	 *
+	 * @param {string} strTipo
+	 * @param {string} strModo
+	 * @param {string} strIdLinha
+	 */
+	function mdRiRespostaAbrirModal(strTipo, strModo, strIdLinha) {
+		$.ajax({
+			type: 'POST',
+			url: mdRiUrlRespostaCtxSet,
+			dataType: 'XML',
+			data: {
+				id_linha: String(strIdLinha || ''),
+				modo: String(strModo || mdRiRespTelaConst.modoInclusao),
+				tipo: String(strTipo || mdRiRespTelaConst.tipoDemanda),
+				id_md_ri_cadastro: mdRiIdCadastroResposta,
+				id_procedimento: document.getElementById('idProcedimento').value
+			},
+			success: function (r) {
+				if (String($(r).find('resultado').text() || '') !== '1') {
+					alert('Erro ao abrir o modal de Resposta.');
+					return;
+				}
+				// A grid de Identificações tem 7 colunas: usa a largura disponível, com piso e teto
+				var numLarguraModal = 1200;
+				if (window.parent && window.parent.innerWidth) {
+					numLarguraModal = Math.max(900, Math.min(1300, window.parent.innerWidth - 80));
+				}
+				infraAbrirJanelaModal(mdRiUrlRespostaModal, numLarguraModal, 720, false);
+			},
+			error: function () {
+				alert('Erro ao abrir o modal de Resposta.');
+			}
+		});
+	}
+
+	/**
+	 * Abre o modal de inclusão de Resposta
+	 *
+	 * @param {string} strTipo
+	 * @param {string} [strIdCtrlPreSelecionado] item do Controle sobre a Demanda já marcado
+	 */
+	function mdRiRespostaAbrirModalInclusao(strTipo, strIdCtrlPreSelecionado) {
+		mdRiRespTelaIdCtrlPreSelecionado = String(strIdCtrlPreSelecionado || '');
+		var strTmp = 'tmp_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000000);
+		mdRiRespostaAbrirModal(strTipo, mdRiRespTelaConst.modoInclusao, strTmp);
+	}
+
+	/**
+	 * Abre o modal de alteração de Resposta
+	 *
+	 * @param {string} strTipo
+	 * @param {string} strIdLinha
+	 */
+	function mdRiRespostaAbrirModalEdicao(strTipo, strIdLinha) {
+		mdRiRespTelaIdCtrlPreSelecionado = '';
+		mdRiRespostaAbrirModal(strTipo, mdRiRespTelaConst.modoAlteracao, strIdLinha);
+	}
+
+	/**
+	 * Abre o modal de consulta de Resposta
+	 *
+	 * @param {string} strTipo
+	 * @param {string} strIdLinha
+	 */
+	function mdRiRespostaAbrirModalConsulta(strTipo, strIdLinha) {
+		mdRiRespTelaIdCtrlPreSelecionado = '';
+		mdRiRespostaAbrirModal(strTipo, mdRiRespTelaConst.modoConsulta, strIdLinha);
+	}
+
+	/**
+	 * Abre o modal com as Respostas à Demanda de um item do Controle sobre a Demanda
+	 *
+	 * @param {string} strIdCtrl
+	 */
+	function mdRiRespostaAbrirModalListagem(strIdCtrl) {
+		mdRiRespTelaIdCtrlListagem = String(strIdCtrl || '');
+		infraAbrirJanelaModal(mdRiUrlRespostaListaModal, 1000, 500);
+	}
+
+	/**
+	 * Botão Detalhar Demanda da linha, quando houver item do Controle sobre a Demanda vinculado
+	 *
+	 * @param {Object} objItem
+	 * @returns {string}
+	 */
+	function mdRiRespostaMontarBotaoDetalharDemanda(objItem) {
+		var idCtrl = (objItem && objItem.idCtrlDemanda) ? String(objItem.idCtrlDemanda) : '';
+		if (!idCtrl || !mdRiCtrlDemandaTemporarioGet(idCtrl)) {
+			return '';
+		}
+		return '<img src="' + mdRiDirSvgModulo + 'tipo_demanda.svg?' + mdRiIconeVersao + '" '
+			+ 'class="infraImg" style="cursor:pointer" '
+			+ 'alt="Detalhar Demanda" title="Detalhar Demanda" '
+			+ 'onclick="mdRiCtrlDemandaAbrirModalConsulta(\'' + idCtrl + '\');" />'
+			+ ' ';
+	}
+
+	/**
+	 * Remove uma resposta do temporário
+	 *
+	 * @param {string} strTipo
+	 * @param {string} strIdLinha
+	 */
+	function mdRiRespostaRemover(strTipo, strIdLinha) {
+		strIdLinha = String(strIdLinha || '');
+		var mapa = mdRiRespTelaRespDemanda;
+		if (!strIdLinha || !mapa[strIdLinha]) {
+			return;
+		}
+		if (!confirm('Deseja remover o registro?')) {
+			return;
+		}
+		delete mapa[strIdLinha];
+		mdRiInfoAddTemporarioRemover(mdRiInfoAddFieldset.RESPOSTA, strIdLinha);
+		mdRiRespostaSalvarHiddenDemanda();
+		mdRiRespostaRenderGridDemanda();
+		mdRiCtrlDemandaRenderGrid();
+	}
+
+	/**
+	 * Copia a InfoAdd da chave legada D_<idDocumento> para a chave atual D_<idCtrl>_<idDocumento>
+	 */
+	function mdRiRespostaMigrarInfoAddLegadoDemanda() {
+		for (var k in mdRiRespTelaRespDemanda) {
+			if (!mdRiRespTelaRespDemanda.hasOwnProperty(k)) {
+				continue;
+			}
+			var match = /^D_([0-9]+)_([0-9]+)$/.exec(String(k));
+			if (!match || mdRiInfoAddTemporarioGet(mdRiInfoAddFieldset.RESPOSTA, k)) {
+				continue;
+			}
+			var valLegado = mdRiInfoAddTemporarioGet(mdRiInfoAddFieldset.RESPOSTA, 'D_' + match[2]);
+			if (valLegado) {
+				mdRiInfoAddTemporarioSet(mdRiInfoAddFieldset.RESPOSTA, k, mdRiRespTelaClonarObjeto(valLegado));
+			}
+		}
+	}
+
+	/**
+	 * Carrega os temporários e renderiza os grids de Respostas
+	 */
+	function mdRiRespostaInit() {
+		if (!mdRiRespostaHabilitada()) {
+			return;
+		}
+		mdRiRespTelaRespDemanda = mdRiRespostaLerHidden('hdnRespostasDemandaJson');
+		mdRiRespostaMigrarInfoAddLegadoDemanda();
+		mdRiRespostaRenderGridDemanda();
 		mdRiCtrlDemandaRenderGrid();
 	}
 
@@ -2014,9 +2541,18 @@
 			objTabelaDinamicaLocal = null;
 			return;
 		}
-		objTabelaDinamicaLocal = new infraTabelaDinamica('tbLocal', 'hdnLocal', false, true);
+		objTabelaDinamicaLocal = new infraTabelaDinamica('tbLocal', 'hdnLocal', true, true);
 		mdRiMonitorarTabelaDinamica(objTabelaDinamicaLocal);
 		objTabelaDinamicaLocal.gerarEfeitoTabela = true;
+		objTabelaDinamicaLocal.alterar = function (arrLinha) {
+			mdRiLocalCarregarEdicao(arrLinha);
+		};
+		objTabelaDinamicaLocal.remover = function (arrLinha) {
+			if (mdRiLocalIdEdicao !== null && String(arrLinha[0]) === String(mdRiLocalIdEdicao)) {
+				mdRiLocalIdEdicao = null;
+			}
+			return true;
+		};
 		
 		manterDisplayTabelaLocal();
 	}
@@ -2045,9 +2581,36 @@
 	}
 
 	/**
-	 * Trata troca de UF no bloco de Local
+	 * Carrega nos campos a linha da tabela de Local escolhida para edição
+	 *
+	 * @param {Array} arrLinha [id, uf, cidade, local, idCidade, idUf]
 	 */
-	function mdRiLocalAoTrocarUf() {
+	function mdRiLocalCarregarEdicao(arrLinha) {
+		var selUf = document.getElementById('selCompUf');
+		var txtLocal = document.getElementById('txtLocal');
+		if (!selUf) {
+			return;
+		}
+
+		function valorCelula(strValor) {
+			var str = String(strValor == null ? '' : strValor).trim();
+			return (str === 'null') ? '' : str;
+		}
+
+		mdRiLocalIdEdicao = valorCelula(arrLinha[0]);
+		selUf.value = valorCelula(arrLinha[5]);
+		mdRiLocalAoTrocarUf(valorCelula(arrLinha[4]));
+		if (txtLocal) {
+			txtLocal.value = valorCelula(arrLinha[3]);
+		}
+	}
+
+	/**
+	 * Trata troca de UF no bloco de Local
+	 *
+	 * @param {string} [idCidadeSelecionar] cidade a selecionar após a carga
+	 */
+	function mdRiLocalAoTrocarUf(idCidadeSelecionar) {
 		var selUf = document.getElementById('selCompUf');
 		var selCidade = document.getElementById('selCompCidade');
 		var txtLocal = document.getElementById('txtLocal');
@@ -2059,7 +2622,7 @@
 			selCidade.disabled = !selUf.value;
 		}
 		if (selUf.value) {
-			mdRiLocalCarregarCidades(selUf.value);
+			mdRiLocalCarregarCidades(selUf.value, idCidadeSelecionar);
 		}
 	}
 
@@ -2085,8 +2648,9 @@
 	 * Carrega cidades por UF via AJAX
 	 *
 	 * @param {string|number} idUf
+	 * @param {string} [idCidadeSelecionar] cidade a selecionar após a carga
 	 */
-	function mdRiLocalCarregarCidades(idUf) {
+	function mdRiLocalCarregarCidades(idUf, idCidadeSelecionar) {
 		var selCidade = document.getElementById('selCompCidade');
 		if (!selCidade) {
 			return;
@@ -2132,6 +2696,9 @@
 						opt.text = nome ? nome : idCidade;
 						selCidade.add(opt);
 					});
+					if (idCidadeSelecionar) {
+						selCidade.value = String(idCidadeSelecionar);
+					}
 				} catch (eAdd) {
 					// Ignora: adicionar opções ao select pode falhar se elemento foi removido
 				}
@@ -2214,6 +2781,7 @@
 				if (!arrHash[i]) continue;
 				var col = arrHash[i].split('\u00B1');
 				if (col.length < 6) continue;
+				if (mdRiLocalIdEdicao !== null && String(col[0]) === String(mdRiLocalIdEdicao)) continue;
 				if (String(col[5]) === idUf && String(col[4]) === idCidade && String(col[3] || '') === strLocal) {
 					alert('Registro já informado');
 					return;
@@ -2221,8 +2789,13 @@
 			}
 		}
 
-		var id = Math.floor(Math.random() * 99999999);
+		// Em edição, reaproveita o ID da linha para a tabela dinâmica atualizá-la em vez de inserir outra
+		var id = (mdRiLocalIdEdicao !== null) ? mdRiLocalIdEdicao : Math.floor(Math.random() * 99999999);
 		objTabelaDinamicaLocal.adicionar([id, txtUf, txtCidade, strLocal, idCidade, idUf]);
+		if (mdRiLocalIdEdicao !== null) {
+			mdRiLocalAlinharLinha(id);
+		}
+		mdRiLocalIdEdicao = null;
 		manterDisplayTabelaLocal();
 
 		// limpa
@@ -2231,6 +2804,35 @@
 		}
 		if (txtLocal) {
 			txtLocal.value = '';
+		}
+	}
+
+	/**
+	 * Reaplica nas células da linha alterada o alinhamento do cabeçalho
+	 *
+	 * A alteração de linha do infraTabelaDinamica gera o atributo style malformado e perde o alinhamento.
+	 *
+	 * @param {string|number} idLinha
+	 */
+	function mdRiLocalAlinharLinha(idLinha) {
+		var tb = document.getElementById('tbLocal');
+		if (!tb) {
+			return;
+		}
+		var ths = tb.getElementsByTagName('th');
+		for (var i = 1; i < tb.rows.length; i++) {
+			var cells = tb.rows[i].cells;
+			if (String(cells[0].textContent).trim() !== String(idLinha)) {
+				continue;
+			}
+			for (var j = 0; j < cells.length - 1 && j < ths.length; j++) {
+				var div = cells[j].getElementsByTagName('div')[0];
+				var strAlinhamento = ths[j].align || ths[j].style.textAlign;
+				if (div && strAlinhamento) {
+					div.style.textAlign = strAlinhamento;
+				}
+			}
+			return;
 		}
 	}
 
@@ -2834,19 +3436,46 @@
         var link = dadosDemandante.UrlDemandante || document.getElementById('hdnUrlPopUpContato').value;
         seiCadastroContato(dadosDemandante.idContato , 'hdnRetornoModal' , 'frmDemandaExternaCadastro' , link);
         $("div[id^='divInfraSparklingModalClose']", window.top.document).on('click',function(){
-            recarregarTabelaDemandante( document.getElementById('hdnIdDocumento').value );
+            recarregarTabelaDemandante();
         });
     }
 
 	/**
-	 * Recarrega o demandante via AJAX e atualiza o grid
+	 * Lista os ids dos documentos do grid de documentos, sem repetir
 	 *
-	 * @param {string} idDocumento
+	 * @param {string|number} [idDocumentoIgnorar] documento que esta saindo do grid
+	 * @returns {string[]}
 	 */
-    function recarregarTabelaDemandante(idDocumento){
+	function mdRiListarIdsDocumentosGrid(idDocumentoIgnorar) {
+		var idIgnorar = $.trim(String(idDocumentoIgnorar || ''));
+		var arrIds = [];
+		var tbDocumento = document.getElementById('tbDocumento');
+		if (!tbDocumento || !tbDocumento.rows) {
+			return arrIds;
+		}
+		for (var i = 1; i < tbDocumento.rows.length; i++) {
+			var celula = tbDocumento.rows[i].cells[0];
+			var idLinha = celula ? $.trim(celula.innerText || celula.textContent || '') : '';
+			if (/^[1-9][0-9]*$/.test(idLinha) && idLinha !== idIgnorar && arrIds.indexOf(idLinha) === -1) {
+				arrIds.push(idLinha);
+			}
+		}
+		return arrIds;
+	}
+
+	/**
+	 * Recarrega via AJAX os demandantes de todos os documentos do grid e atualiza o grid de Demandante
+	 *
+	 * @param {string|number} [idDocumentoIgnorar] documento que esta saindo do grid
+	 */
+    function recarregarTabelaDemandante(idDocumentoIgnorar){
+        var arrIdDocumento = mdRiListarIdsDocumentosGrid(idDocumentoIgnorar);
+        if (arrIdDocumento.length === 0) {
+            return;
+        }
 
         var paramAjax = {
-            id_documento: idDocumento
+            id_documento: arrIdDocumento
         };
 
         $.ajax({
@@ -2855,9 +3484,9 @@
             dataType: 'XML',
             data: paramAjax,
             success: function (r) {
+                // O aviso do demandante nao permitido vem junto com os demais demandantes do grid
                 if ($(r).find('Mensagem').text() != '') {
                     alert($(r).find('Mensagem').text());
-                    return;
                 }
                 document.getElementById("hdnControlPopUp").value = '0';
                 objTabelaDinamicaDemandante.limpar();
@@ -3151,9 +3780,8 @@
             }
         }
 
-		var hdnIdContato = document.getElementById('hdnIdContato');
-		var idContato = (hdnIdContato && hdnIdContato.value) ? String(hdnIdContato.value) : '';
-		if (!idContato || idContato == '0') {
+		var arrIdContatoDemandante = mdRiListarIdsContatoDemandante();
+		if (arrIdContatoDemandante.length === 0) {
 			prepararMultiselectsParaSubmit();
 			if (typeof mdRiCtrlDemandaPrepararCompatSubmit === 'function') {
 				mdRiCtrlDemandaPrepararCompatSubmit();
@@ -3184,17 +3812,41 @@
 
         // mdRiOcultarAguarde() removido daqui por ser uma chamada assíncrona (AJAX). 
         // O fechamento será tratado de forma segura no callback da requisição.
-        validarCamposObrigatoriosGridDemandante(idContato);
+        validarCamposObrigatoriosGridDemandante(arrIdContatoDemandante);
         return true;
     }
 
 	/**
-	 * Valida, via AJAX, se o demandante atende as regras do GP
+	 * Ids dos contatos do grid de Demandantes, sem repetição
 	 *
-	 * @param {string} idContato
+	 * @returns {string[]}
 	 */
-    function validarCamposObrigatoriosGridDemandante(idContato){
-        if (idContato === undefined || idContato === null || String(idContato).trim() === '' || String(idContato) == '0') {
+	function mdRiListarIdsContatoDemandante() {
+		var arrIds = [];
+		var tb = document.getElementById('tbDemandante');
+		if (!tb || !tb.rows) {
+			return arrIds;
+		}
+		for (var i = 1; i < tb.rows.length; i++) {
+			var linha = tb.rows[i];
+			if (!linha || !linha.cells || linha.cells.length == 0) {
+				continue;
+			}
+			var idLinha = $.trim(linha.cells[0].textContent || '');
+			if (/^[1-9]\d*$/.test(idLinha) && arrIds.indexOf(idLinha) === -1) {
+				arrIds.push(idLinha);
+			}
+		}
+		return arrIds;
+	}
+
+	/**
+	 * Valida, via AJAX, se todos os demandantes do grid atendem as regras do GP
+	 *
+	 * @param {string[]} arrIdContato
+	 */
+    function validarCamposObrigatoriosGridDemandante(arrIdContato){
+        if (!arrIdContato || arrIdContato.length === 0) {
 			try {
 				var arrIdsSelectSubmit = ['selCompEntidade', 'selCompServico', 'selCompClassificacaoTema', 'selCompUnidade'];
 				mdRiMarcarSelectsParaSubmit(arrIdsSelectSubmit);
@@ -3206,7 +3858,7 @@
         }
 
         var paramAjax = {
-            id_contato: idContato
+            id_contato: arrIdContato
         }
 
         $.ajax({
@@ -3425,6 +4077,8 @@
 				return false;
 			}
 
+			// a linha sai do grid depois deste retorno; o documento removido fica fora da recarga
+			recarregarTabelaDemandante(idDocumento);
 			return true;
         };
 
@@ -3562,7 +4216,7 @@
         objTabelaDinamicaDocumento.adicionar(arrLinha);
         objTabelaDinamicaDocumento.adicionarAcoes(hdnIdDocumento.value, "", false, false);
 
-        recarregarTabelaDemandante(hdnIdDocumento.value);
+        recarregarTabelaDemandante();
 
         limparCamposDocumento(true, true);
         desativarNumeroSei(false);
@@ -3935,55 +4589,14 @@
     }
 
 	/**
-	 * Calcula data a partir de prazo em dias (úteis ou corridos)
-	 */
-    function calcularDataDiasUteis() {
-
-        var txtPrazoDias = document.getElementById('txtPrazoDias');
-        var chkDiasUteis = document.getElementById('chkDiasUteis');
-        var diaUtil = chkDiasUteis.checked ? 'S' : 'N';
-        var txtDataCorrente = document.getElementById('txtDataCorrente');
-        txtDataCorrente.value = '';
-
-        var params = {
-            sinDiaUtil: diaUtil,
-            qtdeDia: txtPrazoDias.value
-        };
-
-        if (txtPrazoDias.value != '' && txtPrazoDias.value > 0) {
-            $.ajax({
-                url: '<?=$strUrlAjaxCalcularDiasUteis?>',
-                type: 'POST',
-                data: params,
-                dataType: 'XML',
-                success: function (r) {
-                    txtDataCorrente.value = $(r).find('DataCalculada').text();
-                },
-                error: function (e) {
-                    console.error('Erro ao calcular dias úteis: ' + e.responseText);
-                }
-            });
-        }
-    }
-
-	/**
-	 * Troca entre telas (Resposta/Solicitação) preservando o comportamento legado
+	 * Abre a tela de Referências preservando o comportamento legado
 	 *
 	 * @param {string} tipo
 	 */
     function changeTela(tipo){
         if(mdRiConfirmarSaida('Alterações não salvas serão perdidas. Deseja continuar?')){
             window.parent.document.getElementById('ifrVisualizacao').scrolling = "no!important;";
-			switch (tipo) {
-				case 'RP':
-					var id = 'hdnLinkCadastroResposta';
-					break;
-				case 'RI':
-					var id = 'hdnLinkCadastroReiteracao';
-					break;
-				default:
-					var id = 'hdnLinkCadastroTiposReferencias';
-			}
+			var id = 'hdnLinkCadastroTiposReferencias';
             var link = document.getElementById(id).value;
             window.location.href = link;
         }

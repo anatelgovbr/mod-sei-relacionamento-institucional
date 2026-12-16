@@ -28,6 +28,8 @@ $strNome = '';
 $strDescricao = '';
 $strDataCorte = '';
 $strExibirPendencia = 'S';
+$strOcultarReferencias = 'N';
+$strParcialMesmoDocumento = 'N';
 $strItensSelectGestores = '';
 $strItensSeltUnidade = '';
 $strItensSelTipoProcesso = '';
@@ -40,6 +42,8 @@ if ($bolUsarDadosPost) {
 	$strDescricao = isset($_POST['txtDescricao']) ? (string)$_POST['txtDescricao'] : '';
 	$strDataCorte = isset($_POST['txtDataCorte']) ? (string)$_POST['txtDataCorte'] : '';
 	$strExibirPendencia = (isset($_POST['rdoExibirPendencia']) && $_POST['rdoExibirPendencia'] === 'N') ? 'N' : 'S';
+	$strOcultarReferencias = PaginaSEI::getInstance()->getCheckbox(isset($_POST['chkOcultarReferencias']) ? (string)$_POST['chkOcultarReferencias'] : '');
+	$strParcialMesmoDocumento = (isset($_POST['rdoParcialMesmoDocumento']) && $_POST['rdoParcialMesmoDocumento'] === 'S') ? 'S' : 'N';
 
 	// Hidratar a partir dos hiddens (infraLupaSelect)
 	try {
@@ -161,6 +165,8 @@ if (!$bolUsarDadosPost && $numIdTipoControleDemanda) {
         $strNome = $objTipoControleDemandaDTO->getStrNome();
         $strDescricao = $objTipoControleDemandaDTO->getStrDescricao();
         $strExibirPendencia = ($objTipoControleDemandaDTO->getStrExibirPendencia() === 'N') ? 'N' : 'S';
+        $strOcultarReferencias = ($objTipoControleDemandaDTO->getStrOcultarReferencias() === 'S') ? 'S' : 'N';
+        $strParcialMesmoDocumento = ($objTipoControleDemandaDTO->getStrParcialMesmoDocumento() === 'S') ? 'S' : 'N';
 
         $strDataCorteBruto = $objTipoControleDemandaDTO->getDthDataCorte();
 

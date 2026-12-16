@@ -11,7 +11,6 @@
 		txtDemTipoDemanda: 'txtRespDemTipoDemanda',
 		txtDemDataFinal: 'txtRespDemDataFinal',
 		txtDemResumo: 'txtRespDemResumo',
-		selSolicitacao: 'selRespSolicitacao',
 		txtNumeroSei: 'txtRespNumeroSei',
 		txtTipoDocumento: 'txtRespTipoDocumento',
 		selTipoResposta: 'selRespTipoResposta',
@@ -22,7 +21,6 @@
 		hdnModo: 'hdnRespModo',
 		hdnTipo: 'hdnRespTipo',
 		hdnIdLinha: 'hdnRespIdLinha',
-		hdnDemandasJson: 'hdnRespDemandasJson',
 		hdnUsuarioNome: 'hdnRespUsuarioNome',
 		hdnAgora: 'hdnRespAgora',
 		hdnUrlInfoAddValidarDocSei: 'hdnRespUrlInfoAddValidarDocumentoSeiCampo',
@@ -35,8 +33,7 @@
 
 	var mdRiRespConst = {
 		modoConsulta: 'C',
-		tipoDemanda: 'D',
-		tipoReiteracao: 'R'
+		tipoDemanda: 'D'
 	};
 
 	function mdRiRespEl(strId) {
@@ -77,14 +74,24 @@
 	}
 
 	/**
-	 * Exibe a Situação do Item de Demanda só para Tipo de resposta que responde ao mérito
+	 * Exibe a Situação do Item de Demanda só para Tipo de resposta que responde ao mérito;
+	 * com Situação parametrizada no Tipo de Controle, o campo vem preenchido com ela e bloqueado
 	 */
 	function mdRiRespModalAtualizarSituacao() {
 		var elTpResp = mdRiRespEl(mdRiRespIds.selTipoResposta);
 		var opt = (elTpResp && elTpResp.selectedIndex >= 0) ? elTpResp.options[elTpResp.selectedIndex] : null;
 		var bolExibir = !mdRiRespSomenteLeitura && !!opt && String(opt.getAttribute('data-merito') || '') === 'S';
+		var elSituacao = mdRiRespEl(mdRiRespIds.selSituacao);
+		var strIdAutomatica = elSituacao ? String(elSituacao.getAttribute('data-automatica') || '0') : '0';
+		var bolAutomatica = bolExibir && strIdAutomatica !== '0';
 		if (!bolExibir) {
 			mdRiRespSetValor(mdRiRespIds.selSituacao, '');
+		}
+		if (bolAutomatica) {
+			mdRiRespSetValor(mdRiRespIds.selSituacao, strIdAutomatica);
+		}
+		if (elSituacao) {
+			elSituacao.disabled = bolAutomatica;
 		}
 		mdRiRespSetDisplay(mdRiRespIds.divSituacao, bolExibir);
 	}
@@ -96,7 +103,6 @@
 	var mdRiRespFinalizado = false;
 	var mdRiRespInfoAddFieldset = '<?= MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_RESPOSTA_DEMANDA ?>';
 	var mdRiRespInfoAddChaveRegistro = '';
-	var mdRiRespDemandas = {};
 
 	function mdRiRespModalObterJanelaOrigem() {
 		try {
@@ -150,20 +156,58 @@
 		}
 	}
 
+	/**
+	 * Monta as linhas de Identificações com os itens do Controle sobre a Demanda da tela de origem,
+	 * inclusive os ainda não salvos
+	 */
 	function mdRiRespModalCarregarDemandas() {
-		mdRiRespDemandas = {};
-		var hdn = mdRiRespEl(mdRiRespIds.hdnDemandasJson);
-		if (!hdn || !hdn.value) {
+		var tb = mdRiRespEl(mdRiRespIds.tbDemandaIdentificacao);
+		var objJanelaOrigem = mdRiRespModalObterJanelaOrigem();
+		if (!tb || !tb.tBodies || tb.tBodies.length === 0) {
 			return;
 		}
-		try {
-			var obj = JSON.parse(String(hdn.value || ''));
-			if (obj && obj.demandas) {
-				mdRiRespDemandas = obj.demandas;
-			}
-		} catch (e) {
-			mdRiRespDemandas = {};
+		var tbody = tb.tBodies[0];
+		var arrDemandas = (objJanelaOrigem && typeof objJanelaOrigem.mdRiRespostaListarDemandasModal === 'function')
+			? objJanelaOrigem.mdRiRespostaListarDemandasModal()
+			: [];
+
+		if (arrDemandas.length === 0) {
+			var trVazio = tbody.insertRow(-1);
+			var tdVazio = trVazio.insertCell(0);
+			tdVazio.colSpan = 7;
+			tdVazio.innerText = 'Nenhuma demanda cadastrada.';
+			return;
 		}
+
+		for (var i = 0; i < arrDemandas.length; i++) {
+			var objDem = arrDemandas[i];
+			var tr = tbody.insertRow(-1);
+			var tdChk = tr.insertCell(0);
+			tdChk.style.textAlign = 'center';
+			var chk = document.createElement('input');
+			chk.type = 'checkbox';
+			chk.className = 'chkRespDemIdentificacao';
+			chk.value = String(objDem.id);
+			tdChk.appendChild(chk);
+			tr.insertCell(1).innerText = objDem.identificacao;
+			tr.insertCell(2).innerText = objDem.documentoNumero;
+			tr.insertCell(3).innerText = objDem.tipoDemandaNome;
+			tr.insertCell(4).innerText = objDem.dataFinal;
+			tr.insertCell(5).innerText = objDem.unidCoordNome;
+			tr.insertCell(6).innerText = objDem.resumo;
+		}
+	}
+
+	/**
+	 * Id do item do Controle sobre a Demanda como a tela de origem o guarda:
+	 * número para item salvo, chave temporária para item novo
+	 *
+	 * @param {string} strIdCtrl
+	 * @returns {number|string}
+	 */
+	function mdRiRespModalNormalizarIdCtrl(strIdCtrl) {
+		strIdCtrl = String(strIdCtrl || '').trim();
+		return /^[0-9]+$/.test(strIdCtrl) ? parseInt(strIdCtrl, 10) : strIdCtrl;
 	}
 
 	function mdRiRespModalObterCheckboxDemandas() {
@@ -273,24 +317,6 @@
 				mdRiRespModalAtualizarCamposDemanda();
 			};
 		}
-
-		var selSol = mdRiRespEl(mdRiRespIds.selSolicitacao);
-		if (selSol) {
-			selSol.onchange = function () {
-				var idCtrl = '';
-				try {
-					var opt = selSol.options && selSol.selectedIndex >= 0 ? selSol.options[selSol.selectedIndex] : null;
-					idCtrl = opt ? String(opt.getAttribute('data-ctrl-demanda') || '') : '';
-				} catch (e) {
-					idCtrl = '';
-				}
-				if (idCtrl) {
-					mdRiRespModalSelecionarDemandas([idCtrl], true);
-				} else {
-					mdRiRespModalSelecionarDemandas([], true);
-				}
-			};
-		}
 	}
 
 	/**
@@ -352,9 +378,7 @@
 
 		var item = null;
 		try {
-			if (mdRiRespTipo === mdRiRespConst.tipoReiteracao && typeof objJanelaOrigem.mdRiRespostaReitTemporarioGet === 'function') {
-				item = objJanelaOrigem.mdRiRespostaReitTemporarioGet(mdRiRespIdLinha);
-			} else if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioGet === 'function') {
+			if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioGet === 'function') {
 				item = objJanelaOrigem.mdRiRespostaDemandaTemporarioGet(mdRiRespIdLinha);
 			}
 		} catch (e) {
@@ -364,9 +388,6 @@
 			return;
 		}
 
-		if (mdRiRespTipo === mdRiRespConst.tipoReiteracao) {
-			mdRiRespSetValor(mdRiRespIds.selSolicitacao, item.idRelReitDoc || '');
-		}
 		mdRiRespModalSelecionarDemandas([item.idCtrlDemanda || ''], true);
 
 		mdRiRespSetValor(mdRiRespIds.txtNumeroSei, item.numeroSei || '');
@@ -386,13 +407,9 @@
 
 	function mdRiRespModalAplicarSomenteLeitura() {
 		if (!mdRiRespSomenteLeitura) {
-			if (mdRiRespTipo === mdRiRespConst.tipoReiteracao) {
-				mdRiRespModalBloquearSelecaoDemandas(true);
-			}
 			return;
 		}
 		mdRiRespModalBloquearSelecaoDemandas(true);
-		mdRiRespSetDisabled(mdRiRespIds.selSolicitacao, true);
 		mdRiRespSetDisabled(mdRiRespIds.txtNumeroSei, true);
 		mdRiRespSetDisabled(mdRiRespIds.selTipoResposta, true);
 		mdRiRespSetDisplay(mdRiRespIds.btnValidar, false);
@@ -462,19 +479,11 @@
 		});
 	}
 
-	function mdRiRespModalObterChaveRegistro(strTipo, strIdDocumento, strIdRelReitDoc, strIdCtrlDemanda) {
-		strTipo = String(strTipo || mdRiRespConst.tipoDemanda);
+	function mdRiRespModalObterChaveRegistro(strIdDocumento, strIdCtrlDemanda) {
 		strIdDocumento = String(strIdDocumento || '').trim();
-		strIdRelReitDoc = String(strIdRelReitDoc || '').trim();
 		strIdCtrlDemanda = String(strIdCtrlDemanda || '').trim();
 		if (!strIdDocumento) {
 			return '';
-		}
-		if (strTipo === mdRiRespConst.tipoReiteracao) {
-			if (!strIdRelReitDoc) {
-				return '';
-			}
-			return 'R_' + strIdRelReitDoc + '_' + strIdDocumento;
 		}
 		return 'D_' + (strIdCtrlDemanda || '0') + '_' + strIdDocumento;
 	}
@@ -486,30 +495,7 @@
 			return;
 		}
 
-		var idRelReitDoc = '';
-		if (mdRiRespTipo === mdRiRespConst.tipoReiteracao) {
-			var elSol = mdRiRespEl(mdRiRespIds.selSolicitacao);
-			idRelReitDoc = String(elSol ? (elSol.value || '') : '').trim();
-			if (!idRelReitDoc) {
-				mdRiRespModalExibirErro('Informe a Solicitacao.');
-				return;
-			}
-		}
-
 		var arrIdsCtrlDemanda = mdRiRespModalObterDemandasSelecionadas();
-		if ((!arrIdsCtrlDemanda || arrIdsCtrlDemanda.length === 0) && mdRiRespTipo === mdRiRespConst.tipoReiteracao) {
-			try {
-				var elSolSel = mdRiRespEl(mdRiRespIds.selSolicitacao);
-				var optSel = elSolSel && elSolSel.options && elSolSel.selectedIndex >= 0 ? elSolSel.options[elSolSel.selectedIndex] : null;
-				var idCtrlAuto = optSel ? String(optSel.getAttribute('data-ctrl-demanda') || '') : '';
-				if (idCtrlAuto) {
-					arrIdsCtrlDemanda = [idCtrlAuto];
-					mdRiRespModalSelecionarDemandas(arrIdsCtrlDemanda, true);
-				}
-			} catch (eAuto) {
-			}
-		}
-
 		if (!arrIdsCtrlDemanda || arrIdsCtrlDemanda.length === 0) {
 			mdRiRespModalExibirErro('Informe ao menos uma Identificacao.');
 			return;
@@ -562,16 +548,21 @@
 		}
 
 		try {
-			if (mdRiRespTipo === mdRiRespConst.tipoReiteracao) {
-				if (typeof objJanelaOrigem.mdRiRespostaReitTemporarioSalvar !== 'function') {
-					alert('Erro ao salvar.');
-					return;
+			var arrItensDemanda = [];
+			var mapaChave = {};
+			for (var i = 0; i < arrIdsCtrlDemanda.length; i++) {
+				var idCtrl = String(arrIdsCtrlDemanda[i] || '').trim();
+				if (!idCtrl) {
+					continue;
 				}
-				var idCtrlReit = arrIdsCtrlDemanda.length > 0 ? String(arrIdsCtrlDemanda[0] || '') : '';
-				var objItemReit = {
-					chaveRegistro: mdRiRespModalObterChaveRegistro(mdRiRespTipo, idDocumento, idRelReitDoc, idCtrlReit),
-					idCtrlDemanda: parseInt(idCtrlReit || '0', 10),
-					idRelReitDoc: parseInt(idRelReitDoc, 10),
+				var strChave = mdRiRespModalObterChaveRegistro(idDocumento, idCtrl);
+				if (!strChave || mapaChave[strChave]) {
+					continue;
+				}
+				mapaChave[strChave] = true;
+				arrItensDemanda.push({
+					chaveRegistro: strChave,
+					idCtrlDemanda: mdRiRespModalNormalizarIdCtrl(idCtrl),
 					numeroSei: objBase.numeroSei,
 					idDocumento: objBase.idDocumento,
 					dataDocumento: objBase.dataDocumento,
@@ -586,62 +577,28 @@
 					idUnidade: objBase.idUnidade,
 					siglaUnidade: objBase.siglaUnidade,
 					descricaoUnidade: objBase.descricaoUnidade
-				};
-				objJanelaOrigem.mdRiRespostaReitTemporarioSalvar(mdRiRespIdLinha, objItemReit);
-			} else {
-				var arrItensDemanda = [];
-				var mapaChave = {};
-				for (var i = 0; i < arrIdsCtrlDemanda.length; i++) {
-					var idCtrl = String(arrIdsCtrlDemanda[i] || '').trim();
-					if (!idCtrl) {
-						continue;
-					}
-					var strChave = mdRiRespModalObterChaveRegistro(mdRiRespTipo, idDocumento, '', idCtrl);
-					if (!strChave || mapaChave[strChave]) {
-						continue;
-					}
-					mapaChave[strChave] = true;
-					arrItensDemanda.push({
-						chaveRegistro: strChave,
-						idCtrlDemanda: parseInt(idCtrl, 10),
-						idRelReitDoc: 0,
-						numeroSei: objBase.numeroSei,
-						idDocumento: objBase.idDocumento,
-						dataDocumento: objBase.dataDocumento,
-						tipoDocumentoNome: objBase.tipoDocumentoNome,
-						idTipoResposta: objBase.idTipoResposta,
-						idSituacao: objBase.idSituacao,
-						tipoRespostaNome: objBase.tipoRespostaNome,
-						dtaOperacao: objBase.dtaOperacao,
-						idUsuario: objBase.idUsuario,
-						nomeUsuario: objBase.nomeUsuario,
-						siglaUsuario: objBase.siglaUsuario,
-						idUnidade: objBase.idUnidade,
-						siglaUnidade: objBase.siglaUnidade,
-						descricaoUnidade: objBase.descricaoUnidade
-					});
-				}
+				});
+			}
 
-				if (arrItensDemanda.length === 0) {
-					mdRiRespModalExibirErro('Nao foi possivel identificar os registros das demandas selecionadas.');
+			if (arrItensDemanda.length === 0) {
+				mdRiRespModalExibirErro('Nao foi possivel identificar os registros das demandas selecionadas.');
+				return;
+			}
+
+			if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvarLote === 'function') {
+				objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvarLote(
+					mdRiRespIdLinha,
+					arrItensDemanda,
+					mdRiRespInfoAddFieldset,
+					mdRiRespInfoAddObterValoresTela()
+				);
+			} else {
+				if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvar !== 'function') {
+					alert('Erro ao salvar.');
 					return;
 				}
-
-				if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvarLote === 'function') {
-					objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvarLote(
-						mdRiRespIdLinha,
-						arrItensDemanda,
-						mdRiRespInfoAddFieldset,
-						mdRiRespInfoAddObterValoresTela()
-					);
-				} else {
-					if (typeof objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvar !== 'function') {
-						alert('Erro ao salvar.');
-						return;
-					}
-					for (var y = 0; y < arrItensDemanda.length; y++) {
-						objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvar(arrItensDemanda[y].chaveRegistro, arrItensDemanda[y]);
-					}
+				for (var y = 0; y < arrItensDemanda.length; y++) {
+					objJanelaOrigem.mdRiRespostaDemandaTemporarioSalvar(arrItensDemanda[y].chaveRegistro, arrItensDemanda[y]);
 				}
 			}
 		} catch (eSalvar) {
@@ -971,8 +928,14 @@ function mdRiRespInfoAddAplicarSomenteLeitura() {
 		mdRiRespModalVincularEventos();
 		mdRiRespModalCarregarItem();
 
-		if (mdRiRespTipo === mdRiRespConst.tipoReiteracao && !mdRiRespSomenteLeitura) {
-			mdRiRespModalBloquearSelecaoDemandas(true);
+		// Inclusão pelo ícone Nova Resposta do item: abre com o item já marcado
+		var objJanelaOrigemInit = mdRiRespModalObterJanelaOrigem();
+		if (mdRiRespModo === 'I' && mdRiRespTipo === mdRiRespConst.tipoDemanda
+			&& objJanelaOrigemInit && typeof objJanelaOrigemInit.mdRiRespostaObterCtrlPreSelecionado === 'function') {
+			var strIdCtrlPreSelecionado = objJanelaOrigemInit.mdRiRespostaObterCtrlPreSelecionado();
+			if (strIdCtrlPreSelecionado) {
+				mdRiRespModalSelecionarDemandas([strIdCtrlPreSelecionado], false);
+			}
 		}
 
 		mdRiRespModalAplicarSomenteLeitura();

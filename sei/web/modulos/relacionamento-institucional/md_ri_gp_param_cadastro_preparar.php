@@ -58,6 +58,8 @@ $strServicosObrigatorio = 'N';
 $strInformacoesComplementaresExibir = 'N';
 $strInformacoesComplementaresObrigatorio = 'N';
 
+$strTipoDemandaObrigatorio = 'N';
+
 // Flag para identificar se o grupo é o padrão
 $bolEhGrupoPadrao = false;
 
@@ -406,6 +408,11 @@ if ($boolAcaoAlterar) {
                 $strInformacoesComplementaresExibir = $strSinExibir;
                 $strInformacoesComplementaresObrigatorio = $strSinObrigatorio;
             }
+
+            // Tipo de Demanda do Controle sobre a Demanda
+            if ($strNomeCampoSei == MdRiGrupoParamRegraDTO::CAMPO_TIPO_DEMANDA) {
+                $strTipoDemandaObrigatorio = $strSinObrigatorio;
+            }
         }
     }
 }
@@ -451,3 +458,4 @@ $strServicosObrigatorioChk = ($strServicosObrigatorio == 'S') ? 'checked' : '';
 $strInformacoesComplementaresExibirN = ($strInformacoesComplementaresExibir == 'N') ? 'checked' : '';
 $strInformacoesComplementaresExibirS = ($strInformacoesComplementaresExibir == 'S') ? 'checked' : '';
 $strInformacoesComplementaresObrigatorioChk = ($strInformacoesComplementaresObrigatorio == 'S') ? 'checked' : '';
+$strTipoDemandaObrigatorioChk = ($strTipoDemandaObrigatorio == 'S') ? 'checked' : '';

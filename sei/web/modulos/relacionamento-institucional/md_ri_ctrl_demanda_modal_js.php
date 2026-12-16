@@ -501,6 +501,68 @@
 		return strHora !== '' ? (strData + ' ' + strHora) : strData;
 	}
 
+	/**
+	 * Calcula a proxima Identificacao do documento: o maior entre a quantidade de controles do mesmo documento
+	 * e a maior Identificacao numerica deles, mais 1. A quantidade cobre Identificacao em texto livre.
+	 *
+	 * @param {string} strIdDocumento
+	 * @returns {string}
+	 */
+	function mdRiCtrlDemModalProximaIdentificacao(strIdDocumento) {
+		var numMaior = 0;
+		var numQtd = 0;
+		var objJanelaOrigem = mdRiCtrlDemModalObterJanelaOrigem();
+		var objItens = (objJanelaOrigem && objJanelaOrigem.mdRiCtrlDemandas) ? objJanelaOrigem.mdRiCtrlDemandas : {};
+		for (var strChave in objItens) {
+			if (!objItens.hasOwnProperty(strChave) || strChave === String(mdRiCtrlDemIdLinha)) {
+				continue;
+			}
+			var objItem = objItens[strChave];
+			if (!objItem || String(objItem.rascunho || '') === 'S' || String(objItem.idDocumento || '') !== strIdDocumento) {
+				continue;
+			}
+			numQtd++;
+			var strIdentificacao = String(objItem.identificacao || '').trim();
+			if (/^\d+$/.test(strIdentificacao)) {
+				numMaior = Math.max(numMaior, parseInt(strIdentificacao, 10));
+			}
+		}
+		return String(Math.max(numQtd, numMaior) + 1);
+	}
+
+	/**
+	 * Libera a Identificacao so com Documento selecionado e sugere a proxima do documento
+	 *
+	 * @param {boolean} bolDocumentoAlterado true quando o usuario trocou o Documento
+	 * @returns {void}
+	 */
+	function mdRiCtrlDemModalAplicarDocumento(bolDocumentoAlterado) {
+		var selDoc = document.getElementById('selCtrlDemDocumento');
+		var txtIdentificacao = document.getElementById('txtCtrlDemIdentificacao');
+		if (!selDoc || !txtIdentificacao) {
+			return;
+		}
+		var strIdDocumento = String(selDoc.value || '');
+		txtIdentificacao.disabled = (mdRiCtrlDemSomenteLeitura || strIdDocumento === '');
+		if (mdRiCtrlDemSomenteLeitura) {
+			return;
+		}
+		if (strIdDocumento === '') {
+			if (bolDocumentoAlterado) {
+				txtIdentificacao.value = '';
+			}
+			return;
+		}
+		if (!bolDocumentoAlterado && String(txtIdentificacao.value || '').trim() !== '') {
+			return;
+		}
+		// Voltar ao documento original do item restaura a Identificacao que ele ja tinha
+		if (mdRiCtrlDemItemCarregado && String(mdRiCtrlDemItemCarregado.idDocumento || '') === strIdDocumento && String(mdRiCtrlDemItemCarregado.identificacao || '').trim() !== '') {
+			txtIdentificacao.value = mdRiCtrlDemItemCarregado.identificacao;
+			return;
+		}
+		txtIdentificacao.value = mdRiCtrlDemModalProximaIdentificacao(strIdDocumento);
+	}
 	function mdRiCtrlDemModalCarregarEdicao() {
 		var objJanelaOrigem = mdRiCtrlDemModalObterJanelaOrigem();
 		if (!objJanelaOrigem || typeof objJanelaOrigem.mdRiCtrlDemandaTemporarioGet !== 'function') {
@@ -1205,6 +1267,23 @@ function mdRiCtrlDemModalAplicarSomenteLeitura() {
 	}
 
 	/**
+	 * Indica se o Grupo de Parametrização da Demanda, carregado na tela de origem, obriga o Tipo de Demanda
+	 *
+	 * @returns {boolean}
+	 */
+	function mdRiCtrlDemModalTipoDemandaObrigatorio() {
+		var objJanelaOrigem = mdRiCtrlDemModalObterJanelaOrigem();
+		var objConfig = objJanelaOrigem ? objJanelaOrigem.mdRiGrupoParamConfiguracoes : null;
+		var arrCampos = (objConfig && objConfig.campos) ? objConfig.campos : [];
+		for (var i = 0; i < arrCampos.length; i++) {
+			if (arrCampos[i] && arrCampos[i].nome === 'tipoDemanda') {
+				return arrCampos[i].obrigatorio === 'S';
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Valida campos obrigatórios do modal
 	 *
 	 * @returns {string} mensagem de erro ou vazio
@@ -1219,6 +1298,9 @@ function mdRiCtrlDemModalAplicarSomenteLeitura() {
 		}
 		if (!strIdentificacao) {
 			return 'Informe a Identificação';
+		}
+		if (mdRiCtrlDemModalTipoDemandaObrigatorio() && String(document.getElementById('selCtrlDemTipoDemanda').value || '').trim() === '') {
+			return 'Informe o Tipo de Demanda';
 		}
 		if (mdRiCtrlDemModalGetPrazoResposta() === 'S' && !strDataFinal) {
 			return 'Informe a Data Final para Resposta';
@@ -1334,7 +1416,14 @@ function mdRiCtrlDemModalAplicarSomenteLeitura() {
 		// A sincronização ocorre no retorno da lupa (wrap do atualizar)
 		mdRiCtrlDemModalCarregarDocumentos();
 		mdRiCtrlDemModalCarregarEdicao();
+		mdRiCtrlDemModalAplicarDocumento(false);
+		document.getElementById('selCtrlDemDocumento').onchange = function () {
+			mdRiCtrlDemModalAplicarDocumento(true);
+		};
 		mdRiCtrlDemModalAplicarPrazoResposta();
+		if (mdRiCtrlDemModalTipoDemandaObrigatorio()) {
+			document.querySelector('label[for="selCtrlDemTipoDemanda"]').className = 'infraLabelObrigatorio';
+		}
 		mdRiCtrlDemModalSincronizarUnidCoord();
 		mdRiCtrlDemModalAplicarSomenteLeitura();
 		mdRiCtrlDemModalVincularAutoTemporario();

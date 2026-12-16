@@ -31,32 +31,62 @@
 		}
 	}
 
-	function mdRiTiposRefSalvarHidden() {
-		mdRiMarcarAlterado();
-
-		var hdn = document.getElementById('hdnTiposReferenciasJson');
-		if (!hdn) {
-			return;
-		}
-		try {
-			var out = {};
-			for (var k in (mdRiTiposRefItens || {})) {
-				if ((mdRiTiposRefItens || {}).hasOwnProperty && mdRiTiposRefItens.hasOwnProperty(k)) {
-					out[k] = mdRiTiposRefItens[k];
-				}
-			}
-			hdn.value = JSON.stringify({ tipos_referencias: out });
-		} catch (e) {
-			hdn.value = '';
-		}
-	}
-
 	function mdRiTiposRefTemporarioGet(idLinha) {
 		idLinha = String(idLinha || '');
 		return (idLinha && mdRiTiposRefItens[idLinha]) ? mdRiTiposRefItens[idLinha] : null;
 	}
 
-	function mdRiTiposRefTemporarioSalvar(idLinha, obj) {
+	function mdRiTiposRefRecarregarArvore() {
+		var hdnFlag = document.getElementById('hdnRecarregarArvore');
+		if (hdnFlag) {
+			hdnFlag.value = 'S';
+		}
+		mdRiRecarregarArvoreSeNecessario();
+	}
+
+	/**
+	 * Envia a Referencia ao servidor, que grava na hora. A mensagem de erro vem do XML de erros da InfraAjax.
+	 */
+	function mdRiTiposRefEnviar(strIdUrl, objDados, fnSucesso, fnErro) {
+		var strErroPadrao = 'Nao foi possivel gravar a Referencia.';
+		var elUrl = document.getElementById(strIdUrl);
+		var elIdCadastro = document.getElementById('hdnIdMdRiCadastro');
+		var elIdProcedimento = document.getElementById('hdnIdProcedimento');
+		if (!elUrl || !elIdCadastro || !elIdProcedimento || typeof $ === 'undefined' || !$.ajax) {
+			fnErro(strErroPadrao);
+			return;
+		}
+
+		objDados.id_md_ri_cadastro = String(elIdCadastro.value || '');
+		objDados.id_procedimento = String(elIdProcedimento.value || '');
+
+		$.ajax({
+			type: 'POST',
+			url: String(elUrl.value || ''),
+			dataType: 'XML',
+			data: objDados,
+			success: function (r) {
+				var strErro = $(r).find('erro').first().attr('descricao');
+				if (strErro) {
+					fnErro(String(strErro));
+					return;
+				}
+				if (String($(r).find('resultado').text() || '') !== '1') {
+					fnErro(strErroPadrao);
+					return;
+				}
+				fnSucesso();
+			},
+			error: function () {
+				fnErro(strErroPadrao);
+			}
+		});
+	}
+
+	/**
+	 * Chamada pelo modal: inclui ou altera a Referencia no banco e so depois atualiza a grid.
+	 */
+	function mdRiTiposRefGravar(idLinha, obj, fnSucesso, fnErro) {
 		idLinha = String(idLinha || '');
 		if (!idLinha) {
 			idLinha = 'tmp_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000000);
@@ -65,10 +95,25 @@
 		if (Object.prototype.toString.call(mdRiTiposRefItens) === '[object Array]') {
 			mdRiTiposRefItens = {};
 		}
-		mdRiTiposRefItens[idLinha] = obj;
-		mdRiTiposRefSalvarHidden();
-		mdRiTiposRefRenderGrid();
-		return idLinha;
+
+		var objAnterior = mdRiTiposRefTemporarioGet(idLinha);
+		var strIdUrl = 'hdnUrlTiposReferenciasIncluir';
+		var objDados = {
+			numero: String(obj.numero || ''),
+			id_tipo_controle: String(obj.idTipoControle || '')
+		};
+		if (objAnterior) {
+			strIdUrl = 'hdnUrlTiposReferenciasAlterar';
+			objDados.numero_anterior = String(objAnterior.numero || '');
+			objDados.id_tipo_controle_anterior = String(objAnterior.idTipoControle || '');
+		}
+
+		mdRiTiposRefEnviar(strIdUrl, objDados, function () {
+			mdRiTiposRefItens[idLinha] = obj;
+			mdRiTiposRefRenderGrid();
+			mdRiTiposRefRecarregarArvore();
+			fnSucesso();
+		}, fnErro);
 	}
 
 	function mdRiTiposRefExisteDuplicidade(strNumero, strIdTipoControle, strIdLinhaAtual) {
@@ -211,31 +256,27 @@
 
 	function mdRiTiposRefRemover(strIdLinha) {
 		strIdLinha = String(strIdLinha || '');
-		if (!strIdLinha || !mdRiTiposRefItens[strIdLinha]) {
+		var objItem = mdRiTiposRefTemporarioGet(strIdLinha);
+		if (!objItem) {
 			return;
 		}
 		if (!confirm('Deseja remover o registro?')) {
 			return;
 		}
-		delete mdRiTiposRefItens[strIdLinha];
-		if (mdRiTiposRefIdRascunho && String(mdRiTiposRefIdRascunho) === strIdLinha) {
-			mdRiTiposRefIdRascunho = null;
-		}
-		mdRiTiposRefSalvarHidden();
-		mdRiTiposRefRenderGrid();
-	}
 
-	function mdRiTiposRefSalvarTela() {
-		mdRiTiposRefSalvarHidden();
-		var hdnSalvar = document.getElementById('hdnSalvar');
-		if (hdnSalvar) {
-			hdnSalvar.value = 'S';
-		}
-		var frm = document.getElementById('frmTiposReferenciasCadastro');
-		if (frm) {
-			frm.submit();
-		}
-		return true;
+		mdRiTiposRefEnviar('hdnUrlTiposReferenciasExcluir', {
+			numero: String(objItem.numero || ''),
+			id_tipo_controle: String(objItem.idTipoControle || '')
+		}, function () {
+			delete mdRiTiposRefItens[strIdLinha];
+			if (mdRiTiposRefIdRascunho && String(mdRiTiposRefIdRascunho) === strIdLinha) {
+				mdRiTiposRefIdRascunho = null;
+			}
+			mdRiTiposRefRenderGrid();
+			mdRiTiposRefRecarregarArvore();
+		}, function (strMensagem) {
+			alert(strMensagem);
+		});
 	}
 
 	function mdRiTiposRefTelaInit() {
@@ -252,10 +293,6 @@
 		mdRiArmarControleAlteracao();
 	}
 
-	function salvar() {
-		return mdRiTiposRefSalvarTela();
-	}
-
 	function cancelar() {
 		var el = document.getElementById('hdnUrlCancelar');
 		var strUrl = el ? String(el.value || '') : '';
@@ -267,16 +304,7 @@
 	function changeTela(tipo){
         if(mdRiConfirmarSaida('Alterações não salvas serão perdidas. Deseja continuar?')){
             window.parent.document.getElementById('ifrVisualizacao').scrolling = "no!important;";
-			switch (tipo) {
-				case 'RP':
-					var id = 'hdnLinkCadastroResposta';
-					break;
-				case 'RT':
-					var id = 'hdnLinkCadastroReiteracao';
-					break;
-				default:
-					var id = 'hdnLinkCadastro';
-			}
+			var id = 'hdnLinkCadastro';
             var link = document.getElementById(id).value;
             window.location.href = link;
         }

@@ -25,6 +25,8 @@ try {
 	$objTipoControleDemandaDTO->setStrNome(isset($_POST['txtNome']) ? $_POST['txtNome'] : '');
 	$objTipoControleDemandaDTO->setStrDescricao(isset($_POST['txtDescricao']) ? $_POST['txtDescricao'] : '');
 	$objTipoControleDemandaDTO->setStrExibirPendencia((isset($_POST['rdoExibirPendencia']) && $_POST['rdoExibirPendencia'] === 'N') ? 'N' : 'S');
+	$objTipoControleDemandaDTO->setStrOcultarReferencias(PaginaSEI::getInstance()->getCheckbox(isset($_POST['chkOcultarReferencias']) ? (string)$_POST['chkOcultarReferencias'] : ''));
+	$objTipoControleDemandaDTO->setStrParcialMesmoDocumento((isset($_POST['rdoParcialMesmoDocumento']) && $_POST['rdoParcialMesmoDocumento'] === 'S') ? 'S' : 'N');
 
     // Tratamento da Data de Corte
 	$strDataCorte = isset($_POST['txtDataCorte']) ? $_POST['txtDataCorte'] : '';
@@ -131,6 +133,8 @@ try {
 		$arrFlashPost['txtDescricao'] = isset($_POST['txtDescricao']) ? $_POST['txtDescricao'] : '';
 		$arrFlashPost['txtDataCorte'] = isset($_POST['txtDataCorte']) ? $_POST['txtDataCorte'] : '';
 		$arrFlashPost['rdoExibirPendencia'] = isset($_POST['rdoExibirPendencia']) ? $_POST['rdoExibirPendencia'] : 'S';
+		$arrFlashPost['chkOcultarReferencias'] = isset($_POST['chkOcultarReferencias']) ? $_POST['chkOcultarReferencias'] : '';
+		$arrFlashPost['rdoParcialMesmoDocumento'] = isset($_POST['rdoParcialMesmoDocumento']) ? $_POST['rdoParcialMesmoDocumento'] : 'N';
 		$arrFlashPost['hdnGestores'] = isset($_POST['hdnGestores']) ? $_POST['hdnGestores'] : '';
 		$arrFlashPost['hdnUnidade'] = isset($_POST['hdnUnidade']) ? $_POST['hdnUnidade'] : '';
 		$arrFlashPost['hdnTipoProcesso'] = isset($_POST['hdnTipoProcesso']) ? $_POST['hdnTipoProcesso'] : '';

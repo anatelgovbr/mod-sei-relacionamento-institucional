@@ -103,7 +103,7 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="mdRiTpRefModalInit();"'
 			<div class="row mb-1">
 				<div class="col-md-5">
 					<label for="txtTpRefNumero" class="infraLabelObrigatorio">Numero</label>
-					<input type="text" id="txtTpRefNumero" class="infraText form-control" maxlength="100" />
+					<input type="text" id="txtTpRefNumero" class="infraText form-control" maxlength="50" />
 				</div>
 				<div class="col-md-7">
 					<label for="selTpRefTipoControle" class="infraLabelObrigatorio">Tipo de Referencia</label>

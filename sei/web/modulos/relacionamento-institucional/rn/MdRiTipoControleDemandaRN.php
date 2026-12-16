@@ -44,6 +44,8 @@ class MdRiTipoControleDemandaRN extends InfraRN
     {
         SessaoSEI::getInstance()->validarAuditarPermissao('md_ri_criterio_cadastro_cadastrar');
 
+        $this->_validarBotoesOcultos($objTipoControleDemandaDTO);
+
         // Persistência da Entidade Principal
         $objTipoControleDemandaDTO = $this->objTipoControleDemandaBD->inserir($objTipoControleDemandaDTO);
         $numIdGerado = $objTipoControleDemandaDTO->getNumIdTipoControleDemanda();
@@ -70,6 +72,8 @@ class MdRiTipoControleDemandaRN extends InfraRN
         // consta como gestor) possuem este recurso. O vinculo por registro e validado na
         // camada de controle, fora da transacao (validarGestorOuAdministrador).
         SessaoSEI::getInstance()->validarAuditarPermissao('md_ri_tipo_controle_demanda_cadastro_salvar');
+
+        $this->_validarBotoesOcultos($objTipoControleDemandaDTO);
 
         $strDataAtual = InfraData::getStrDataHoraAtual();
         $objTipoControleDemandaDTO->setDthAtualizadoEm($strDataAtual);
@@ -123,7 +127,6 @@ class MdRiTipoControleDemandaRN extends InfraRN
         $this->excluirGruposParametrizacao($numIdTipoControleDemanda);
         $this->excluirSituacoesControleDemanda($numIdTipoControleDemanda);
         $this->excluirTiposResposta($numIdTipoControleDemanda);
-        $this->excluirTiposReiteracao($numIdTipoControleDemanda);
         $this->excluirTiposControle($numIdTipoControleDemanda);
         $this->excluirRelacionamentosTemaSubtema($numIdTipoControleDemanda);
         $this->excluirSubtemas($numIdTipoControleDemanda);
@@ -173,25 +176,6 @@ class MdRiTipoControleDemandaRN extends InfraRN
             $objBD = new MdRiTipoRespostaBD($this->getObjInfraIBanco());
             foreach ($arrTiposResposta as $objTipoRespostaDTO) {
                 $objBD->excluir($objTipoRespostaDTO);
-            }
-        }
-    }
-
-    /**
-     * @param int $numIdTipoControleDemanda
-     * @return void
-     */
-    private function excluirTiposReiteracao(int $numIdTipoControleDemanda): void
-    {
-        $objTipoReiteracaoDTO = new MdRiTipoReiteracaoDTO();
-        $objTipoReiteracaoDTO->setNumIdTipoControleDemanda($numIdTipoControleDemanda);
-        $objTipoReiteracaoDTO->retTodos();
-
-        $arrTiposReiteracao = MdRiTipoReiteracaoRN::getInstance()->listar($objTipoReiteracaoDTO);
-        if (!empty($arrTiposReiteracao)) {
-            $objBD = new MdRiTipoReiteracaoBD($this->getObjInfraIBanco());
-            foreach ($arrTiposReiteracao as $objTipoReiteracaoDTO) {
-                $objBD->excluir($objTipoReiteracaoDTO);
             }
         }
     }
@@ -428,6 +412,56 @@ class MdRiTipoControleDemandaRN extends InfraRN
 
         $objTipoControleDemandaDTO->setStrSinAtivo('S');
         $this->objTipoControleDemandaBD->alterar($objTipoControleDemandaDTO);
+    }
+
+    /**
+     * Confere os indicadores de botão oculto na tela de Cadastro: só 'S' ou 'N'
+     *
+     * @param MdRiTipoControleDemandaDTO $objTipoControleDemandaDTO
+     * @return void
+     * @throws InfraException
+     */
+    private function _validarBotoesOcultos(MdRiTipoControleDemandaDTO $objTipoControleDemandaDTO): void
+    {
+        $objInfraException = new InfraException();
+
+        if ($objTipoControleDemandaDTO->isSetStrOcultarReferencias() && !InfraUtil::isBolSinalizadorValido($objTipoControleDemandaDTO->getStrOcultarReferencias())) {
+            $objInfraException->adicionarValidacao('Indicador de ocultar o botão Referências inválido.');
+        }
+
+        if ($objTipoControleDemandaDTO->isSetStrParcialMesmoDocumento() && !InfraUtil::isBolSinalizadorValido($objTipoControleDemandaDTO->getStrParcialMesmoDocumento())) {
+            $objInfraException->adicionarValidacao('Indicador de resposta parcial só entre demandas do mesmo documento inválido.');
+        }
+
+        $objInfraException->lancarValidacoes();
+    }
+
+    /**
+     * Indica quais botões da tela de Cadastro o Tipo de Controle de Demandas oculta
+     *
+     * @param int $numIdTipoControleDemanda
+     * @return array{referencias: bool}
+     */
+    protected function obterBotoesOcultosConectado(int $numIdTipoControleDemanda): array
+    {
+        $arrBotoesOcultos = ['referencias' => false];
+
+        if ($numIdTipoControleDemanda <= 0) {
+            return $arrBotoesOcultos;
+        }
+
+        $objTipoControleDemandaDTO = new MdRiTipoControleDemandaDTO();
+        $objTipoControleDemandaDTO->retStrOcultarReferencias();
+        $objTipoControleDemandaDTO->setNumIdTipoControleDemanda($numIdTipoControleDemanda);
+        $objTipoControleDemandaDTO = $this->objTipoControleDemandaBD->consultar($objTipoControleDemandaDTO);
+
+        if ($objTipoControleDemandaDTO === null) {
+            return $arrBotoesOcultos;
+        }
+
+        return [
+            'referencias' => $objTipoControleDemandaDTO->getStrOcultarReferencias() === 'S'
+        ];
     }
 
     /**

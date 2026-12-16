@@ -30,15 +30,12 @@ class MdRiCadastroDTO extends InfraDTO
 
         // LISTAS/GRIDS
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroDocumentoDTO');
-        $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroUfDTO');
-        $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroCidadeDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroContatoDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroServicoDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroClassificacaoTemaDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroUnidadeDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroTipoControleDTO');
         $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroTipoProcessoDTO');
-        $this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroLocalidadeDTO');
 		$this->adicionarAtributo(InfraDTO::$PREFIXO_ARR, 'MdRiRelCadastroLocalDTO');
 		$this->adicionarAtributo(InfraDTO::$PREFIXO_STR, 'SinPossuiCtrlDemanda');
 

@@ -4,7 +4,7 @@ require_once dirname(__FILE__) . '/../web/SEI.php';
 class MdRiAtualizadorSeiRN extends InfraRN
 {
 	private $numSeg = 0;
-	private const VERSAO_ATUAL_DESTE_MODULO = '3.0.0';
+	private const VERSAO_ATUAL_DESTE_MODULO = '3.1.0';
 	private const NOME_DESTE_MODULO = 'MÓDULO DE CONTROLE DE DEMANDAS';
     private const NOME_PARAMETRO_MODULO = 'VERSAO_MODULO_CONTROLE_DE_DEMANDAS';
     private const NOME_PARAMETRO_MODULO_LEGADO = 'VERSAO_MODULO_RELACIONAMENTO_INSTITUCIONAL';
@@ -21,7 +21,8 @@ class MdRiAtualizadorSeiRN extends InfraRN
         '1.1.0',
         '2.0.0',
         '2.1.0',
-		'3.0.0'
+		'3.0.0',
+		'3.1.0'
 	];
 
     /**
@@ -268,6 +269,8 @@ class MdRiAtualizadorSeiRN extends InfraRN
                     $this->instalarv210();
 				case '2.1.0':
 					$this->instalarv300();
+				case '3.0.0':
+					$this->instalarv310();
 					break;
 
 				default:
@@ -721,6 +724,9 @@ class MdRiAtualizadorSeiRN extends InfraRN
         $this->objInfraMetaBD->adicionarChaveEstrangeira('fk2_md_ri_rel_cad_localidade', 'md_ri_rel_cad_localidade',
             ['id_md_ri_cadastro'], 'md_ri_cadastro',
             ['id_md_ri_cadastro']);
+
+		$this->logar('ADICIONANDO PARÂMETRO ' . self::NOME_PARAMETRO_MODULO . ' NA TABELA infra_parametro PARA CONTROLAR A VERSÃO DO MÓDULO');
+		$this->objBancoSEI->executarSql('INSERT INTO infra_parametro (valor, nome) VALUES (\'1.0.0\', \'' . self::NOME_PARAMETRO_MODULO . '\')');
 
 		$this->logar('INSTALAÇÃO/ATUALIZAÇÃO DA VERSÃO 1.0.0 DO ' . self::NOME_DESTE_MODULO . ' REALIZADA COM SUCESSO NA BASE DO SEI');
     }
@@ -1754,6 +1760,504 @@ class MdRiAtualizadorSeiRN extends InfraRN
 		$this->logar('ADICIONANDO PARÂMETRO ' . self::NOME_PARAMETRO_MODULO . ' NA TABELA infra_parametro PARA CONTROLAR A VERSÃO DO MÓDULO');
         $this->atualizarNumeroVersao($nmVersao);
 		$this->logar('INSTALAÇÃO/ATUALIZAÇÃO DA VERSÃO 3.0.0 DO ' . self::NOME_DESTE_MODULO . ' REALIZADA COM SUCESSO NA BASE DO SEI');
+    }
+
+    /**
+     * Instala/atualiza para a versão 3.1.0
+     *
+     * Parametriza os botões ocultos da tela de Cadastro por Tipo de Controle de Demandas e remove as tabelas legadas substituídas na 3.0.0.
+     * Converte cada Solicitacao em Controle sobre a Demanda e depois exclui a FK do Tipo de Solicitacao; as tabelas de Solicitacao ficam com as demais FKs ate a 3.2.0, conforme a ADR-RI-005.
+     *
+     * @return void
+     */
+    protected function instalarv310(): void
+    {
+        $nmVersao = '3.1.0';
+        $this->logar('EXECUTANDO A INSTALAÇÃO/ATUALIZAÇÃO DA VERSÃO '. $nmVersao .' DO ' . self::NOME_DESTE_MODULO . ' NA BASE DO SEI');
+
+        $this->logar('AJUSTANDO: md_ri_tp_ctrl_demanda.sin_ocultar_referencias');
+        $arrColuna = $this->objInfraMetaBD->obterColunasTabela('md_ri_tp_ctrl_demanda', 'sin_ocultar_referencias');
+        if ($arrColuna == null || !is_array($arrColuna)) {
+            $this->objInfraMetaBD->adicionarColuna('md_ri_tp_ctrl_demanda', 'sin_ocultar_referencias', $this->objInfraMetaBD->tipoTextoFixo(1), "DEFAULT 'N' NOT NULL");
+        }
+
+        $this->logar('AJUSTANDO: md_ri_ctrl_dem_situacao.sin_resposta_automatica');
+        $arrColuna = $this->objInfraMetaBD->obterColunasTabela('md_ri_ctrl_dem_situacao', 'sin_resposta_automatica');
+        if ($arrColuna == null || !is_array($arrColuna)) {
+            $this->objInfraMetaBD->adicionarColuna('md_ri_ctrl_dem_situacao', 'sin_resposta_automatica', $this->objInfraMetaBD->tipoTextoFixo(1), "DEFAULT 'N' NOT NULL");
+        }
+
+        $this->logar('AJUSTANDO: md_ri_tp_ctrl_demanda.sin_parcial_mesmo_doc');
+        $arrColuna = $this->objInfraMetaBD->obterColunasTabela('md_ri_tp_ctrl_demanda', 'sin_parcial_mesmo_doc');
+        if ($arrColuna == null || !is_array($arrColuna)) {
+            $this->objInfraMetaBD->adicionarColuna('md_ri_tp_ctrl_demanda', 'sin_parcial_mesmo_doc', $this->objInfraMetaBD->tipoTextoFixo(1), "DEFAULT 'N' NOT NULL");
+        }
+
+        if ($this->_isMigracaoDados300Pendente()) {
+            $this->finalizar('A MIGRAÇÃO DE DADOS DA VERSÃO 3.0.0 AINDA NÃO FOI EXECUTADA. RODE O SCRIPT sei_script_migracao_dados_modulo_ri_3_0_0.php E DEPOIS ESTE SCRIPT DE NOVO PARA CONCLUIR A VERSÃO ' . $nmVersao, true);
+        }
+
+        $this->_migrarSolicitacoesParaControleDemanda();
+        $this->_excluirChavesEstrangeirasSolicitacao();
+
+        // As filhas de md_ri_crit_cad saem antes dela por causa das FKs.
+        $arrTabelasLegadas = [
+            'md_ri_rel_crit_cad_cont',
+            'md_ri_rel_crit_cad_proc',
+            'md_ri_rel_crit_cad_serie',
+            'md_ri_rel_crit_cad_unid',
+            'md_ri_crit_cad',
+            'md_ri_rel_cad_uf',
+            'md_ri_rel_cad_cidade',
+            'md_ri_rel_cad_localidade'
+        ];
+
+        foreach ($arrTabelasLegadas as $strTabela) {
+            if (count($this->objInfraMetaBD->obterTabelas($strTabela)) == 0) {
+                continue;
+            }
+
+            $this->logar('EXCLUINDO A TABELA LEGADA ' . $strTabela);
+            $this->objBancoSEI->executarSql('DROP TABLE ' . $strTabela);
+        }
+
+        $this->atualizarNumeroVersao($nmVersao);
+    }
+
+    /**
+     * Exclui a FK de md_ri_tipo_reiteracao depois da conversao, conforme a ADR-RI-005
+     *
+     * Ela so referencia md_ri_tp_ctrl_demanda, do modulo. As FKs das outras tres tabelas de Solicitacao ficam ate a 3.2.0,
+     * porque excluir essas FKs trava documento, unidade e usuario; a exclusao de Demanda e de Controle apaga antes as linhas antigas.
+     * O nome da FK varia entre bases e e lido do banco. FK ou tabela ja excluida e ignorada.
+     *
+     * @return void
+     */
+    private function _excluirChavesEstrangeirasSolicitacao(): void
+    {
+        $arrTabelas = [
+            'md_ri_tipo_reiteracao'
+        ];
+
+        foreach ($arrTabelas as $strTabela) {
+            if (count($this->objInfraMetaBD->obterTabelas($strTabela)) == 0) {
+                continue;
+            }
+
+            foreach ($this->objInfraMetaBD->obterConstraints($strTabela) as $arrConstraint) {
+                if ($arrConstraint['constraint_type'] != 'foreign key') {
+                    continue;
+                }
+
+                $this->logar('EXCLUINDO A FK ' . $arrConstraint['constraint_name'] . ' DA TABELA DE SOLICITACAO ' . $strTabela);
+                $this->objInfraMetaBD->excluirChaveEstrangeira($strTabela, $arrConstraint['constraint_name']);
+            }
+        }
+    }
+
+    /**
+     * Converte cada Solicitacao (md_ri_rel_reit_doc) em Controle sobre a Demanda, conforme a ADR-RI-005
+     *
+     * Pode rodar de novo sem duplicar: a Solicitacao que ja tem Controle no mesmo cadastro, com o mesmo documento e a mesma identificacao, e ignorada.
+     * Sem a tabela md_ri_rel_reit_doc, nao ha o que converter.
+     *
+     * @return void
+     */
+    private function _migrarSolicitacoesParaControleDemanda(): void
+    {
+        if (count($this->objInfraMetaBD->obterTabelas('md_ri_rel_reit_doc')) == 0) {
+            $this->logar('TABELA md_ri_rel_reit_doc NAO ENCONTRADA, NADA A CONVERTER');
+            return;
+        }
+
+        $this->logar('CONVERTENDO AS SOLICITACOES EM CONTROLE SOBRE A DEMANDA');
+
+        $this->_moverCamposInfoAddSolicitacaoParaControle();
+
+        // As FKs de md_ri_rel_reit_doc garantem os INNER JOIN.
+        $arrSolicitacoes = $this->_consultarLinhas(
+            'SELECT rr.id_md_ri_rel_reit_doc, rr.id_md_ri_cadastro, rr.id_documento, rr.id_md_ri_ctrl_demanda,
+                    rr.dta_operacao, rr.dta_certa, rr.sin_prazo_resposta, rr.id_usuario,
+                    cad.id_md_ri_tp_ctrl_demanda AS id_tp_ctrl_cadastro,
+                    tr.id_md_ri_tp_ctrl_demanda AS id_tp_ctrl_tipo, tr.tipo_reiteracao, tr.sin_ativo AS sin_ativo_tipo,
+                    prot.protocolo_formatado
+               FROM md_ri_rel_reit_doc rr
+              INNER JOIN md_ri_cadastro cad ON cad.id_md_ri_cadastro = rr.id_md_ri_cadastro
+              INNER JOIN md_ri_tipo_reiteracao tr ON tr.id_md_ri_tipo_reiteracao = rr.id_md_ri_tipo_reiteracao
+              INNER JOIN protocolo prot ON prot.id_protocolo = rr.id_documento
+              ORDER BY rr.id_md_ri_rel_reit_doc'
+        );
+
+        if (count($arrSolicitacoes) == 0) {
+            $this->logar('NENHUMA SOLICITACAO PARA CONVERTER');
+            return;
+        }
+
+        $arrDados = $this->_carregarDadosMigracaoSolicitacoes();
+        $arrTotais = ['controles' => 0, 'ignoradas' => 0, 'tipos_demanda' => 0, 'documentos' => 0, 'unidades' => 0, 'respostas' => 0, 'info_add' => 0, 'divergencias' => 0, 'sem_situacao' => 0];
+        $numTotalLotes = (int)ceil(count($arrSolicitacoes) / self::TAMANHO_LOTE);
+
+        foreach (array_chunk($arrSolicitacoes, self::TAMANHO_LOTE) as $numIndiceLote => $arrLote) {
+            $this->objBancoSEI->abrirTransacao();
+
+            try {
+                foreach ($arrLote as $arrSolicitacao) {
+                    $this->_converterSolicitacao($arrSolicitacao, $arrDados, $arrTotais);
+                }
+
+                $this->objBancoSEI->confirmarTransacao();
+            } catch (Exception $e) {
+                $this->objBancoSEI->cancelarTransacao();
+                $this->logar('ROLLBACK DO LOTE ' . ($numIndiceLote + 1) . '/' . $numTotalLotes . ' DAS SOLICITACOES');
+                throw $e;
+            }
+
+            $this->logar('LOTE ' . ($numIndiceLote + 1) . '/' . $numTotalLotes . ' DAS SOLICITACOES CONCLUIDO COM ' . count($arrLote) . ' REGISTROS');
+        }
+
+        $this->logar('SOLICITACOES CONVERTIDAS EM CONTROLE: ' . $arrTotais['controles']);
+        $this->logar('SOLICITACOES JA CONVERTIDAS ANTES, IGNORADAS: ' . $arrTotais['ignoradas']);
+        $this->logar('TIPOS DE DEMANDA CRIADOS A PARTIR DE TIPO DE SOLICITACAO: ' . $arrTotais['tipos_demanda']);
+        $this->logar('DOCUMENTOS INCLUIDOS EM md_ri_rel_cad_doc: ' . $arrTotais['documentos']);
+        $this->logar('UNIDADES HERDADAS DO CONTROLE PAI: ' . $arrTotais['unidades']);
+        $this->logar('RESPOSTAS COPIADAS PARA md_ri_resposta: ' . $arrTotais['respostas']);
+        $this->logar('REGISTROS DE INFORMACOES ADICIONAIS PASSADOS PARA O CONTROLE: ' . $arrTotais['info_add']);
+        $this->logar('SOLICITACOES COM TIPO DE SOLICITACAO DE OUTRO TIPO DE CONTROLE (USADO O DA DEMANDA): ' . $arrTotais['divergencias']);
+        $this->logar('CONTROLES CONCLUIDOS SEM SITUACAO QUE CONCLUI O FLUXO NO TIPO DE CONTROLE: ' . $arrTotais['sem_situacao']);
+    }
+
+    /**
+     * Carrega de uma vez os dados ligados as Solicitacoes, para a conversao nao consultar o banco por Solicitacao
+     *
+     * @return array
+     */
+    private function _carregarDadosMigracaoSolicitacoes(): array
+    {
+        $arrDados = [
+            'controles' => [],
+            'documentos' => [],
+            'tipos_demanda' => [],
+            'com_unidade' => [],
+            'unidades_pai' => [],
+            'respostas' => [],
+            'ultima_resposta' => [],
+            'info_add' => [],
+            'situacao_conclui' => []
+        ];
+
+        // Quantidade de Controles ja existentes por cadastro, documento e identificacao, para nao duplicar ao rodar de novo.
+        $arrControles = $this->_consultarLinhas(
+            'SELECT ctrl.id_md_ri_cadastro, ctrl.id_documento, ctrl.identificacao
+               FROM md_ri_ctrl_demanda ctrl
+              WHERE EXISTS (SELECT 1 FROM md_ri_rel_reit_doc rr
+                             WHERE rr.id_md_ri_cadastro = ctrl.id_md_ri_cadastro
+                               AND rr.id_documento = ctrl.id_documento)'
+        );
+        foreach ($arrControles as $arrLinha) {
+            $strChave = $arrLinha['id_md_ri_cadastro'] . '|' . $arrLinha['id_documento'] . '|' . $arrLinha['identificacao'];
+            $arrDados['controles'][$strChave] = ($arrDados['controles'][$strChave] ?? 0) + 1;
+        }
+
+        $arrDocumentos = $this->_consultarLinhas(
+            'SELECT doc.id_md_ri_cadastro, doc.id_documento
+               FROM md_ri_rel_cad_doc doc
+              WHERE EXISTS (SELECT 1 FROM md_ri_rel_reit_doc rr
+                             WHERE rr.id_md_ri_cadastro = doc.id_md_ri_cadastro
+                               AND rr.id_documento = doc.id_documento)'
+        );
+        foreach ($arrDocumentos as $arrLinha) {
+            $arrDados['documentos'][$arrLinha['id_md_ri_cadastro'] . '|' . $arrLinha['id_documento']] = true;
+        }
+
+        // Nome comparado sem espacos nas pontas e sem diferenca de caixa; com nomes repetidos, vale o menor id.
+        $arrTiposDemanda = $this->_consultarLinhas('SELECT id_md_ri_tipo_demanda, id_md_ri_tp_ctrl_demanda, tipo_demanda FROM md_ri_tipo_demanda ORDER BY id_md_ri_tipo_demanda');
+        foreach ($arrTiposDemanda as $arrLinha) {
+            $strChave = $arrLinha['id_md_ri_tp_ctrl_demanda'] . '|' . InfraString::transformarCaixaAlta(trim($arrLinha['tipo_demanda']));
+            $arrDados['tipos_demanda'][$strChave] ??= (int)$arrLinha['id_md_ri_tipo_demanda'];
+        }
+
+        // Situacao que conclui o fluxo, por Tipo de Controle: a ativa de menor ordem (ADR-RI-005).
+        $arrSituacoes = $this->_consultarLinhas(
+            "SELECT id_md_ri_ctrl_dem_situacao, id_md_ri_tp_ctrl_demanda
+               FROM md_ri_ctrl_dem_situacao
+              WHERE sin_conclui_fluxo = 'S' AND sin_ativo = 'S'
+              ORDER BY id_md_ri_tp_ctrl_demanda, ordem, id_md_ri_ctrl_dem_situacao"
+        );
+        foreach ($arrSituacoes as $arrLinha) {
+            $arrDados['situacao_conclui'][(int)$arrLinha['id_md_ri_tp_ctrl_demanda']] ??= (int)$arrLinha['id_md_ri_ctrl_dem_situacao'];
+        }
+
+        foreach ($this->_consultarLinhas('SELECT DISTINCT id_md_ri_rel_reit_doc FROM md_ri_rel_reit_unid') as $arrLinha) {
+            $arrDados['com_unidade'][(int)$arrLinha['id_md_ri_rel_reit_doc']] = true;
+        }
+
+        $arrUnidadesPai = $this->_consultarLinhas(
+            'SELECT u.id_md_ri_ctrl_demanda, u.id_unidade
+               FROM md_ri_rel_ctrl_dem_unid u
+              WHERE EXISTS (SELECT 1 FROM md_ri_rel_reit_doc rr WHERE rr.id_md_ri_ctrl_demanda = u.id_md_ri_ctrl_demanda)'
+        );
+        foreach ($arrUnidadesPai as $arrLinha) {
+            $arrDados['unidades_pai'][(int)$arrLinha['id_md_ri_ctrl_demanda']][] = (int)$arrLinha['id_unidade'];
+        }
+
+        $arrRespostas = $this->_consultarLinhas(
+            'SELECT id_md_ri_rel_reit_doc, id_md_ri_cadastro, id_documento, id_unidade, id_md_ri_tipo_resposta, id_usuario, dta_insercao
+               FROM md_ri_resposta_reiteracao
+              ORDER BY id_md_ri_resposta_reiteracao'
+        );
+        foreach ($arrRespostas as $arrLinha) {
+            $arrDados['respostas'][(int)$arrLinha['id_md_ri_rel_reit_doc']][] = $arrLinha;
+        }
+
+        $arrUltimaResposta = $this->_consultarLinhas('SELECT id_md_ri_rel_reit_doc, MAX(dta_insercao) AS dta_ultima FROM md_ri_resposta_reiteracao GROUP BY id_md_ri_rel_reit_doc');
+        foreach ($arrUltimaResposta as $arrLinha) {
+            $arrDados['ultima_resposta'][(int)$arrLinha['id_md_ri_rel_reit_doc']] = $arrLinha['dta_ultima'];
+        }
+
+        // No fieldset da Solicitacao, chave_registro guarda o id da Solicitacao.
+        $arrRegistrosInfoAdd = $this->_consultarLinhas(
+            "SELECT id_md_ri_cad_info_add_reg, chave_registro
+               FROM md_ri_cad_info_add_reg
+              WHERE fieldset = '" . MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_REITERACAO_DEMANDA . "'"
+        );
+        foreach ($arrRegistrosInfoAdd as $arrLinha) {
+            $arrDados['info_add'][(int)$arrLinha['chave_registro']][] = (int)$arrLinha['id_md_ri_cad_info_add_reg'];
+        }
+
+        return $arrDados;
+    }
+
+    /**
+     * Cria o Controle sobre a Demanda de uma Solicitacao, com documento, unidades herdadas, respostas e Informacoes Adicionais
+     *
+     * @param array $arrSolicitacao linha da consulta de Solicitacoes
+     * @param array $arrDados dados carregados por _carregarDadosMigracaoSolicitacoes, atualizados aqui
+     * @param array $arrTotais contadores do log
+     * @return void
+     */
+    private function _converterSolicitacao(array $arrSolicitacao, array &$arrDados, array &$arrTotais): void
+    {
+        $numIdSolicitacao = (int)$arrSolicitacao['id_md_ri_rel_reit_doc'];
+        $numIdCadastro = (int)$arrSolicitacao['id_md_ri_cadastro'];
+        $strIdDocumento = (string)$arrSolicitacao['id_documento'];
+        // "<numero SEI>-1", o mesmo formato do SQL de producao da 3.1.0.
+        $strIdentificacao = $arrSolicitacao['protocolo_formatado'] . '-1';
+
+        $strChaveControle = $numIdCadastro . '|' . $strIdDocumento . '|' . $strIdentificacao;
+        if (($arrDados['controles'][$strChaveControle] ?? 0) > 0) {
+            $arrDados['controles'][$strChaveControle]--;
+            $arrTotais['ignoradas']++;
+            return;
+        }
+
+        $strUltimaResposta = $arrDados['ultima_resposta'][$numIdSolicitacao] ?? null;
+
+        $objControleDTO = new MdRiCtrlDemandaDTO();
+        $objControleDTO->setNumIdMdRiCadastro($numIdCadastro);
+        $objControleDTO->setDblIdDocumento($strIdDocumento);
+        $objControleDTO->setStrIdentificacao($strIdentificacao);
+        $objControleDTO->setNumIdTipoDemanda($this->_obterIdTipoDemandaSolicitacao($arrSolicitacao, $arrDados, $arrTotais));
+        $objControleDTO->setStrSinPrazoResposta($arrSolicitacao['sin_prazo_resposta']);
+        $objControleDTO->setDthDataFinalResposta($this->_lerDataHora($arrSolicitacao['dta_certa']));
+        $objControleDTO->setStrSinConcluido($strUltimaResposta === null ? 'N' : 'S');
+        $objControleDTO->setDthDataConclusao($this->_lerDataHora($strUltimaResposta));
+        // Concluido com a Situacao que conclui o fluxo, para o Salvar da Demanda nao reabrir o Controle
+        $numIdSituacao = null;
+        if ($strUltimaResposta !== null) {
+            $numIdSituacao = $arrDados['situacao_conclui'][(int)$arrSolicitacao['id_tp_ctrl_cadastro']] ?? null;
+            if ($numIdSituacao === null) {
+                $arrTotais['sem_situacao']++;
+            }
+        }
+        $objControleDTO->setNumIdMdRiCtrlDemSituacao($numIdSituacao);
+        $objControleDTO->setStrSinAtivo('S');
+        $objControleDTO->setDthDataCadastro($this->_lerDataHora($arrSolicitacao['dta_operacao']));
+        $objControleDTO->setDthDataAtualizacao(InfraData::getStrDataHoraAtual());
+        $objControleDTO->setNumIdUsuario((int)$arrSolicitacao['id_usuario']);
+        (new MdRiCtrlDemandaBD($this->objBancoSEI))->cadastrar($objControleDTO);
+        $numIdControle = $objControleDTO->getNumIdMdRiCtrlDemanda();
+        $arrTotais['controles']++;
+
+        $strChaveDocumento = $numIdCadastro . '|' . $strIdDocumento;
+        if (!isset($arrDados['documentos'][$strChaveDocumento])) {
+            $objRelCadDocDTO = new MdRiRelCadastroDocumentoDTO();
+            $objRelCadDocDTO->setNumIdMdRiCadastro($numIdCadastro);
+            $objRelCadDocDTO->setDblIdDocumento($strIdDocumento);
+            (new MdRiRelCadastroDocumentoBD($this->objBancoSEI))->cadastrar($objRelCadDocDTO);
+            $arrDados['documentos'][$strChaveDocumento] = true;
+            $arrTotais['documentos']++;
+        }
+
+        // So a Solicitacao sem unidade propria herda as unidades do Controle pai.
+        if (!isset($arrDados['com_unidade'][$numIdSolicitacao])) {
+            foreach ($arrDados['unidades_pai'][(int)$arrSolicitacao['id_md_ri_ctrl_demanda']] ?? [] as $numIdUnidade) {
+                $objRelUnidadeDTO = new MdRiRelCtrlDemUnidDTO();
+                $objRelUnidadeDTO->setNumIdMdRiCtrlDemanda($numIdControle);
+                $objRelUnidadeDTO->setNumIdUnidade($numIdUnidade);
+                (new MdRiRelCtrlDemUnidBD($this->objBancoSEI))->cadastrar($objRelUnidadeDTO);
+                $arrTotais['unidades']++;
+            }
+        }
+
+        foreach ($arrDados['respostas'][$numIdSolicitacao] ?? [] as $arrResposta) {
+            $objRespostaDTO = new MdRiRespostaDTO();
+            $objRespostaDTO->setNumIdMdRiCadastro((int)$arrResposta['id_md_ri_cadastro']);
+            $objRespostaDTO->setNumIdMdRiCtrlDemanda($numIdControle);
+            $objRespostaDTO->setNumIdUnidade((int)$arrResposta['id_unidade']);
+            $objRespostaDTO->setNumIdTipoRespostaRI((int)$arrResposta['id_md_ri_tipo_resposta']);
+            $objRespostaDTO->setNumIdUsuario((int)$arrResposta['id_usuario']);
+            $objRespostaDTO->setDblIdDocumento((string)$arrResposta['id_documento']);
+            $objRespostaDTO->setDtaDataInsercao(substr($this->objBancoSEI->lerData($arrResposta['dta_insercao']), 0, 10));
+            (new MdRiRespostaBD($this->objBancoSEI))->cadastrar($objRespostaDTO);
+            $arrTotais['respostas']++;
+        }
+
+        // Os valores continuam no mesmo registro; muda so o dono, de Solicitacao para Controle.
+        foreach ($arrDados['info_add'][$numIdSolicitacao] ?? [] as $numIdRegistro) {
+            $objRegistroDTO = new MdRiCadInfoAddRegistroDTO();
+            $objRegistroDTO->setNumIdMdRiCadInfoAddRegistro($numIdRegistro);
+            $objRegistroDTO->setStrFieldset(MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_CONTROLE_SOBRE_DEMANDA);
+            $objRegistroDTO->setStrChaveRegistro((string)$numIdControle);
+            (new MdRiCadInfoAddRegistroBD($this->objBancoSEI))->alterar($objRegistroDTO);
+            $arrTotais['info_add']++;
+        }
+    }
+
+    /**
+     * Passa os campos de Informacoes Adicionais da Solicitacao para o fieldset do Controle sobre a Demanda, mantendo os ids
+     *
+     * Mantendo os ids, os valores, as opcoes e as dependencias entre campos continuam validos. Os campos entram depois dos campos que o Controle ja tinha no mesmo Grupo de Parametrizacao.
+     *
+     * @return void
+     */
+    private function _moverCamposInfoAddSolicitacaoParaControle(): void
+    {
+        $strFieldsetControle = MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_CONTROLE_SOBRE_DEMANDA;
+        $arrCampos = $this->_consultarLinhas(
+            "SELECT c.id_md_ri_gp_param_iac, c.ordem,
+                    (SELECT MAX(ctrl.ordem) FROM md_ri_gp_param_info_add_campo ctrl
+                      WHERE ctrl.id_md_ri_gp_param = c.id_md_ri_gp_param
+                        AND ctrl.fieldset = '" . $strFieldsetControle . "') AS ordem_max_controle
+               FROM md_ri_gp_param_info_add_campo c
+              WHERE c.fieldset = '" . MdRiGpParamInfoAddCampoDTO::FIELDSET_INFO_ADICIONAL_REITERACAO_DEMANDA . "'"
+        );
+
+        if (count($arrCampos) == 0) {
+            return;
+        }
+
+        $this->objBancoSEI->abrirTransacao();
+
+        try {
+            foreach ($arrCampos as $arrCampo) {
+                $objCampoDTO = new MdRiGpParamInfoAddCampoDTO();
+                $objCampoDTO->setNumIdMdRiGpParamInfoAddCampo((int)$arrCampo['id_md_ri_gp_param_iac']);
+                $objCampoDTO->setStrFieldset($strFieldsetControle);
+                $objCampoDTO->setNumOrdem((int)$arrCampo['ordem_max_controle'] + (int)$arrCampo['ordem']);
+                (new MdRiGpParamInfoAddCampoBD($this->objBancoSEI))->alterar($objCampoDTO);
+            }
+
+            $this->objBancoSEI->confirmarTransacao();
+        } catch (Exception $e) {
+            $this->objBancoSEI->cancelarTransacao();
+            throw $e;
+        }
+
+        $this->logar('CAMPOS DE INFORMACOES ADICIONAIS DA SOLICITACAO PASSADOS PARA O CONTROLE: ' . count($arrCampos));
+    }
+
+    /**
+     * Devolve o Tipo de Demanda de mesmo nome do Tipo de Solicitacao no Tipo de Controle da Demanda, criando-o quando nao existir
+     *
+     * @param array $arrSolicitacao linha da consulta de Solicitacoes
+     * @param array $arrDados dados carregados por _carregarDadosMigracaoSolicitacoes, atualizados aqui
+     * @param array $arrTotais contadores do log
+     * @return int
+     */
+    private function _obterIdTipoDemandaSolicitacao(array $arrSolicitacao, array &$arrDados, array &$arrTotais): int
+    {
+        // A checagem da migracao 3.0.0 garante Tipo de Controle em toda Demanda.
+        $numIdTipoControle = (int)$arrSolicitacao['id_tp_ctrl_cadastro'];
+        if ((int)$arrSolicitacao['id_tp_ctrl_tipo'] != $numIdTipoControle) {
+            $arrTotais['divergencias']++;
+        }
+
+        $strNome = trim($arrSolicitacao['tipo_reiteracao']);
+        $strChave = $numIdTipoControle . '|' . InfraString::transformarCaixaAlta($strNome);
+        if (isset($arrDados['tipos_demanda'][$strChave])) {
+            return $arrDados['tipos_demanda'][$strChave];
+        }
+
+        $objTipoDemandaDTO = new MdRiTipoDemandaDTO();
+        $objTipoDemandaDTO->setNumIdTipoControleDemanda($numIdTipoControle);
+        $objTipoDemandaDTO->setStrTipoDemanda($strNome);
+        $objTipoDemandaDTO->setStrSinAtivo($arrSolicitacao['sin_ativo_tipo']);
+        (new MdRiTipoDemandaBD($this->objBancoSEI))->cadastrar($objTipoDemandaDTO);
+
+        $arrDados['tipos_demanda'][$strChave] = (int)$objTipoDemandaDTO->getNumIdTipoDemandaRelacionamentoInstitucional();
+        $arrTotais['tipos_demanda']++;
+
+        return $arrDados['tipos_demanda'][$strChave];
+    }
+
+    /**
+     * Converte data lida do banco para dd/mm/aaaa hh:mm:ss
+     *
+     * @param string|null $strValor
+     * @return string|null
+     */
+    private function _lerDataHora(?string $strValor): ?string
+    {
+        if ($strValor === null || $strValor === '') {
+            return null;
+        }
+
+        $strData = $this->objBancoSEI->lerData($strValor);
+
+        return strlen($strData) == 10 ? $strData . ' 00:00:00' : $strData;
+    }
+
+    /**
+     * Executa um SELECT e devolve as linhas com as chaves em caixa baixa
+     *
+     * @param string $strSql
+     * @return array
+     */
+    private function _consultarLinhas(string $strSql): array
+    {
+        return array_map('array_change_key_case', $this->objBancoSEI->consultarSql($strSql) ?? []);
+    }
+
+    /**
+     * Indica se a migração de dados da 3.0.0 ainda não rodou, pelos mesmos critérios da validação final dela
+     *
+     * @return bool
+     */
+    private function _isMigracaoDados300Pendente(): bool
+    {
+        if ($this->_contarRegistros('SELECT COUNT(*) AS qtd FROM md_ri_cadastro WHERE id_md_ri_tp_ctrl_demanda IS NULL') > 0) {
+            return true;
+        }
+
+        if (count($this->objInfraMetaBD->obterTabelas('md_ri_crit_cad')) == 0) {
+            return false;
+        }
+
+        return $this->_contarRegistros('SELECT COUNT(*) AS qtd FROM md_ri_crit_cad') > 0
+            && $this->_contarRegistros('SELECT COUNT(*) AS qtd FROM md_ri_tp_ctrl_demanda') == 0;
+    }
+
+    /**
+     * Executa um SELECT COUNT(*) AS qtd e devolve a contagem
+     *
+     * @param string $strSql
+     * @return int
+     */
+    private function _contarRegistros(string $strSql): int
+    {
+        $arrLinha = array_change_key_case($this->objBancoSEI->consultarSql($strSql)[0]);
+
+        return (int)$arrLinha['qtd'];
     }
 
     /**

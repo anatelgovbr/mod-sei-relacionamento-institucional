@@ -9,7 +9,6 @@ require_once dirname(__FILE__) . '/../../../SEI.php';
 
 class MdRiNumeroSeiValidacaoRN extends InfraRN
 {
-	public const TELA_REITERACAO = 'reit';
 	public const TELA_RESPOSTA = 'resp';
 	public const TELA_DEMANDA_EXTERNA = 'demExt';
 
@@ -65,24 +64,13 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 
 		if ($bolValido) {
 			switch ($strTela) {
-				case self::TELA_REITERACAO:
-					// Verifica se o documento da solicitação está respondido.
-					$objDocumentoDTO->reitRespondida = $this->verificarReiteracaoRespondida($objDocumentoDTO);
-
-					// O mesmo Documento pode ser compartilhado entre Solicitacoes e Respostas.
-					if ($this->validarNumeroSeiUtilizadoDemanda($objDocumentoDTO)) {
-						$bolValido = false;
-						$arrRetorno['msg'] = 'O Documento indicado já está associado com a Demanda do Controle de Demandas deste processo. Não é possível indicar o mesmo documento para outra finalidade.';
-					}
-					break;
-
 				case self::TELA_RESPOSTA:
 					break;
 
 				case self::TELA_DEMANDA_EXTERNA:
-					if ($this->validarNumeroSeiUtilizadoResposta($objDocumentoDTO) || $this->validarNumeroSeiUtilizadoReiteracao($objDocumentoDTO)) {
+					if ($this->validarNumeroSeiUtilizadoResposta($objDocumentoDTO)) {
 						$bolValido = false;
-						$arrRetorno['msg'] = 'O Documento indicado já está associado com as Respostas ou Solicitações do Controle de Demandas deste processo. Não é possível indicar o mesmo documento para outra finalidade.';
+						$arrRetorno['msg'] = 'O Documento indicado já está associado com as Respostas do Controle de Demandas deste processo. Não é possível indicar o mesmo documento para outra finalidade.';
 					}
 					break;
 			}
@@ -165,38 +153,10 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 
 	/**
 	 * @param DocumentoDTO $objDocumentoDTO
-	 * @return string 'S' ou 'N'
-	 */
-	private function verificarReiteracaoRespondida($objDocumentoDTO): string
-	{
-		$objRelReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objRelReitDocDTO->setDblIdDocumento($objDocumentoDTO->getDblIdDocumento());
-		$objRelReitDocDTO->retStrSinRespondida();
-
-		$objRelReitDocRN = new MdRiRelReiteracaoDocumentoRN();
-		$objRelReitDocDTO = $objRelReitDocRN->consultar($objRelReitDocDTO);
-
-		if ($objRelReitDocDTO) {
-			return (string)$objRelReitDocDTO->getStrSinRespondida();
-		}
-		return 'N';
-	}
-
-	/**
-	 * @param DocumentoDTO $objDocumentoDTO
 	 * @return bool
 	 */
 	private function validarNumeroSeiUtilizadoResposta($objDocumentoDTO): bool
 	{
-		// Valida Resposta de Solicitação
-		$objReitRespDTO = new MdRiRespostaReiteracaoDTO();
-		$objReitRespDTO->setDblIdDocumento($objDocumentoDTO->getDblIdDocumento());
-		$objReitRespDTO->retNumIdRespostaReiteracaoRI();
-		$objReitRespRN = new MdRiRespostaReiteracaoRN();
-		if ($objReitRespRN->contar($objReitRespDTO) > 0) {
-			return true;
-		}
-
 		// Valida Resposta
 		$objRespDTO = new MdRiRespostaDTO();
 		$objRespDTO->setDblIdDocumento($objDocumentoDTO->getDblIdDocumento());
@@ -218,19 +178,6 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 	}
 
 	/**
-	 * @param DocumentoDTO $objDocumentoDTO
-	 * @return bool
-	 */
-	private function validarNumeroSeiUtilizadoReiteracao($objDocumentoDTO): bool
-	{
-		$objRelReitDocDTO = new MdRiRelReiteracaoDocumentoDTO();
-		$objRelReitDocDTO->setDblIdDocumento($objDocumentoDTO->getDblIdDocumento());
-		$objRelReitDocDTO->retNumIdRelReitDoc();
-		$objRelReitDocRN = new MdRiRelReiteracaoDocumentoRN();
-		return $objRelReitDocRN->contar($objRelReitDocDTO) > 0;
-	}
-
-	/**
 	 * Valida o Número SEI informado no botão "Validar".
 	 *
 	 * @param array $arrParametros
@@ -244,7 +191,7 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 			$bolRetorno = true;
 			$strTela = isset($arrParametros['tela']) ? (string)$arrParametros['tela'] : '';
 			$numIdProcedimento = isset($arrParametros['idProcedimento']) ? (int)$arrParametros['idProcedimento'] : 0;
-			if (($strTela === self::TELA_REITERACAO || $strTela === self::TELA_RESPOSTA) && $numIdProcedimento > 0) {
+			if ($strTela === self::TELA_RESPOSTA && $numIdProcedimento > 0) {
 				$bolRetorno = $this->verificarDemandaExternaProcedimento($numIdProcedimento);
 			}
 		}
@@ -252,9 +199,7 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 		if ($bolRetorno) {
 			$strTela = isset($arrParametros['tela']) ? (string)$arrParametros['tela'] : '';
 			switch ($strTela) {
-				case self::TELA_REITERACAO:
 				case self::TELA_RESPOSTA:
-					// O mesmo Documento pode ser compartilhado entre Solicitacoes e Respostas.
 					if ($this->validarNumeroSeiUtilizadoDemanda($objDocumentoDTO)) {
 						$bolRetorno = false;
 					}
@@ -288,9 +233,6 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 		// Se já foi cadastrado, só verifico a unidade.
 		$bolUtilizado = false;
 		switch ($strTela) {
-			case self::TELA_REITERACAO:
-				$bolUtilizado = $this->validarNumeroSeiUtilizadoReiteracao($objDocumentoDTO);
-				break;
 			case self::TELA_RESPOSTA:
 				$bolUtilizado = $this->validarNumeroSeiUtilizadoResposta($objDocumentoDTO);
 				break;
@@ -356,8 +298,7 @@ class MdRiNumeroSeiValidacaoRN extends InfraRN
 	private function validarNumeroSeiUtilizado($objDocumentoDTO): bool
 	{
 		return (
-			$this->validarNumeroSeiUtilizadoReiteracao($objDocumentoDTO)
-			|| $this->validarNumeroSeiUtilizadoResposta($objDocumentoDTO)
+			$this->validarNumeroSeiUtilizadoResposta($objDocumentoDTO)
 			|| $this->validarNumeroSeiUtilizadoDemanda($objDocumentoDTO)
 		);
 	}

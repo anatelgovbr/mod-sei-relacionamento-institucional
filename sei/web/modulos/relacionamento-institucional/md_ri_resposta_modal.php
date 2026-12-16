@@ -5,6 +5,8 @@ require_once dirname(__FILE__) . '/../../SEI.php';
 try {
 	session_start();
 	SessaoSEI::getInstance()->validarLink();
+	// A acao do modal nao e recurso do SIP: vale o recurso de cadastro de Resposta
+	SessaoSEI::getInstance()->validarPermissao('md_ri_resposta_cadastrar');
 	PaginaSEI::getInstance()->setTipoPagina(InfraPagina::$TIPO_PAGINA_SIMPLES);
 
 	$strUrlAjaxNumeroSEI = SessaoSEI::getInstance()->assinarLink('controlador_ajax.php?acao_ajax=md_ri_validar_numero_sei');
@@ -24,7 +26,7 @@ try {
 		$strTipo = (string)SessaoSEI::getInstance()->getAtributo('md_ri_ctx_resp_tipo');
 	}
 	$strTipo = strtoupper(trim($strTipo));
-	if ($strTipo !== 'D' && $strTipo !== 'R') {
+	if ($strTipo !== 'D') {
 		$strTipo = 'D';
 	}
 
@@ -45,80 +47,6 @@ try {
 	}
 
 	$bolSomenteLeitura = ($strModo === 'C');
-
-	// Demandas (Controle sobre a Demanda)
-	$strRowsIdentificacao = '';
-	$arrDemandasMap = [];
-	try {
-		$arrCtrlDem = MdRiCtrlDemandaRN::getInstance()->listarPorCadastro($numIdCadastro);
-		if (is_array($arrCtrlDem)) {
-			foreach ($arrCtrlDem as $objCtrl) {
-				if (!($objCtrl instanceof MdRiCtrlDemandaDTO)) {
-					continue;
-				}
-				$numIdCtrl = (int)$objCtrl->getNumIdMdRiCtrlDemanda();
-				if ($numIdCtrl <= 0) {
-					continue;
-				}
-				$strIdent = $objCtrl->isSetStrIdentificacao() ? trim((string)$objCtrl->getStrIdentificacao()) : '';
-				$strTipoDemanda = (string)$objCtrl->getStrNomeTipoDemanda();
-				$strSinPrazoResposta = $objCtrl->isSetStrSinPrazoResposta() ? strtoupper(trim((string)$objCtrl->getStrSinPrazoResposta())) : 'S';
-				$strDataFinal = ($strSinPrazoResposta === 'N') ? 'Sem prazo' : (string)$objCtrl->getDthDataFinalResposta();
-				$strResumo = (string)$objCtrl->getStrResumo();
-				$strUnidCoord = trim((string)$objCtrl->getStrSiglaUnidadeCoord());
-
-				$numIdDocCtrl = (int)$objCtrl->getDblIdDocumento();
-				$strDocumento = '';
-				if ($numIdDocCtrl > 0) {
-					try {
-						$objDocCtrlDTO = new DocumentoDTO();
-						$objDocCtrlDTO->retStrProtocoloDocumentoFormatado();
-						$objDocCtrlDTO->retStrNomeSerie();
-						if ($numIdProcedimento > 0) {
-							$objDocCtrlDTO->setDblIdProcedimento($numIdProcedimento);
-						}
-						$objDocCtrlDTO->setDblIdDocumento($numIdDocCtrl);
-						$objDocCtrlDTO = (new DocumentoRN())->consultarRN0005($objDocCtrlDTO);
-						$strNumeroDocCtrl = trim((string)$objDocCtrlDTO->getStrProtocoloDocumentoFormatado());
-						$strSerieDocCtrl = trim((string)$objDocCtrlDTO->getStrNomeSerie());
-						$strDocumento = ($strSerieDocCtrl !== '') ? ($strNumeroDocCtrl . ' - ' . $strSerieDocCtrl) : $strNumeroDocCtrl;
-					} catch (Exception $eDocCtrl) {
-						$strDocumento = '';
-					}
-				}
-
-				$strRowsIdentificacao .= '<tr>';
-				$strRowsIdentificacao .= '<td style="text-align:center"><input type="checkbox" class="chkRespDemIdentificacao" value="' . $numIdCtrl . '" /></td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strIdent) . '</td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strDocumento) . '</td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strTipoDemanda) . '</td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strDataFinal) . '</td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strUnidCoord) . '</td>';
-				$strRowsIdentificacao .= '<td>' . PaginaSEI::getInstance()->formatarXHTML($strResumo) . '</td>';
-				$strRowsIdentificacao .= '</tr>';
-
-				$arrDemandasMap[$numIdCtrl] = [
-					'id' => $numIdCtrl,
-					'identificacao' => utf8_encode($strIdent),
-					'idDocumento' => $numIdDocCtrl,
-					'documentoNumero' => utf8_encode($strDocumento),
-					'idUnidCoord' => $objCtrl->getNumIdUnidCoordResposta(),
-					'unidCoordNome' => utf8_encode($strUnidCoord),
-					'idTipoDemanda' => $objCtrl->getNumIdTipoDemanda(),
-					'tipoDemandaNome' => utf8_encode((string)$objCtrl->getStrNomeTipoDemanda()),
-					'dtaFinal' => $objCtrl->getDthDataFinalResposta(),
-					'resumo' => utf8_encode((string)$objCtrl->getStrResumo())
-				];
-			}
-		}
-	} catch (Exception $eCtrlDem) {
-		$strRowsIdentificacao = '';
-		$arrDemandasMap = [];
-	}
-	if ($strRowsIdentificacao === '') {
-		$strRowsIdentificacao = '<tr><td colspan="7">Nenhuma demanda cadastrada.</td></tr>';
-	}
-	$strDemandasJson = json_encode(['demandas' => $arrDemandasMap]);
 
 	// Tipo de Controle de Demanda do cadastro atual (filtro dos tipos)
 	$numIdTipoControleDemanda = 0;
@@ -169,6 +97,7 @@ try {
 
 	// Situações do Item de Demanda, indicadas em resposta de mérito
 	$strOptionsSituacao = '';
+	$numIdSituacaoAutomatica = 0;
 	try {
 		$objSitDTO = new MdRiCtrlDemSituacaoDTO();
 		if ($numIdTipoControleDemanda > 0) {
@@ -177,60 +106,20 @@ try {
 		$objSitDTO->setStrSinAtivo('S');
 		$objSitDTO->retNumIdMdRiCtrlDemSituacao();
 		$objSitDTO->retStrNome();
+		$objSitDTO->retStrSinConcluiFluxo();
+		$objSitDTO->retStrSinRespostaAutomatica();
 		$objSitDTO->setOrdNumOrdem(InfraDTO::$TIPO_ORDENACAO_ASC);
 		$arrSit = MdRiCtrlDemSituacaoRN::getInstance()->listar($objSitDTO);
 		if (is_array($arrSit)) {
 			foreach ($arrSit as $objSit) {
+				if ($numIdTipoControleDemanda > 0 && $objSit->getStrSinRespostaAutomatica() === 'S' && $objSit->getStrSinConcluiFluxo() === 'S') {
+					$numIdSituacaoAutomatica = (int)$objSit->getNumIdMdRiCtrlDemSituacao();
+				}
 				$strOptionsSituacao .= "<option value='" . (int)$objSit->getNumIdMdRiCtrlDemSituacao() . "'>" . PaginaSEI::getInstance()->formatarXHTML($objSit->getStrNome()) . "</option>";
 			}
 		}
 	} catch (Exception $eSit) {
 		$strOptionsSituacao = '';
-	}
-
-	// Solicitações (quando tipo R)
-	$strOptionsSolicitacao = '';
-	if ($strTipo === 'R') {
-		try {
-			$objReitDTO = new MdRiRelReiteracaoDocumentoDTO();
-			$objReitDTO->setNumIdMdRiCadastro((int)$numIdCadastro);
-			$objReitDTO->retNumIdRelReitDoc();
-			$objReitDTO->retDblIdDocumento();
-			$objReitDTO->retStrProtocoloFormatado();
-			$objReitDTO->retStrTipoReiteracao();
-			$objReitDTO->retNumIdMdRiCtrlDemanda();
-			$objReitDTO->setOrd('GeracaoProtocolo', InfraDTO::$TIPO_ORDENACAO_DESC);
-			$arrReits = MdRiRelReiteracaoDocumentoRN::getInstance()->listar($objReitDTO);
-			if (is_array($arrReits)) {
-				foreach ($arrReits as $objReit) {
-					if (!($objReit instanceof MdRiRelReiteracaoDocumentoDTO)) {
-						continue;
-					}
-					$numIdRel = (int)$objReit->getNumIdRelReitDoc();
-					if ($numIdRel <= 0) {
-						continue;
-					}
-					$strDoc = $objReit->isSetStrProtocoloFormatado() ? trim((string)$objReit->getStrProtocoloFormatado()) : '';
-					$strTp = $objReit->isSetStrTipoReiteracao() ? trim((string)$objReit->getStrTipoReiteracao()) : '';
-					$numIdCtrlDem = $objReit->isSetNumIdMdRiCtrlDemanda() ? (int)$objReit->getNumIdMdRiCtrlDemanda() : 0;
-					// O ID do relacionamento ja e o value do option; nao deve aparecer no rotulo.
-					$arrPartesSolic = [];
-					if ($strDoc !== '') {
-						$arrPartesSolic[] = $strDoc;
-					}
-					if ($strTp !== '') {
-						$arrPartesSolic[] = $strTp;
-					}
-					$strTxt = implode(' - ', $arrPartesSolic);
-					if ($strTxt === '') {
-						$strTxt = '(sem descrição)';
-					}
-					$strOptionsSolicitacao .= "<option value='" . $numIdRel . "' data-ctrl-demanda='" . $numIdCtrlDem . "'>" . PaginaSEI::getInstance()->formatarXHTML($strTxt) . "</option>";
-				}
-			}
-		} catch (Exception $eSelReit) {
-			$strOptionsSolicitacao = '';
-		}
 	}
 
 	$arrComandos = [];
@@ -243,7 +132,7 @@ try {
 	}
 	$arrComandos[] = '<button type="button" accesskey="F" name="btnFechar" value="Fechar" onclick="mdRiRespModalFechar();" class="infraButton"><span class="infraTeclaAtalho">F</span>echar</button>';
 
-	$strTitulo = ($strTipo === 'R') ? 'Resposta da Solicitação' : 'Resposta';
+	$strTitulo = 'Resposta';
 
 } catch (Exception $objException) {
 	PaginaSEI::getInstance()->processarExcecao($objException);
@@ -305,21 +194,6 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="mdRiRespModalInit();"')
 			</div>
 		</div>
 
-		<?php if ($strTipo === 'R') { ?>
-		<fieldset id="fldMdRiRespSolic" class="infraFieldset mb-4 p-2">
-			<legend class="infraLegend">Solicitação&nbsp;</legend>
-			<div class="row mb-1">
-				<div class="col-md-12">
-					<label for="selRespSolicitacao" class="infraLabelObrigatorio">Solicitação</label>
-					<select id="selRespSolicitacao" class="infraSelect form-select">
-						<option value=""></option>
-						<?= $strOptionsSolicitacao ?>
-					</select>
-				</div>
-			</div>
-		</fieldset>
-		<?php } ?>
-
 		<fieldset id="fldMdRiRespDemanda" class="infraFieldset mb-4 p-2">
 			<legend class="infraLegend">Demanda&nbsp;</legend>
 
@@ -340,7 +214,6 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="mdRiRespModalInit();"')
 							</tr>
 							</thead>
 							<tbody>
-							<?= $strRowsIdentificacao ?>
 							</tbody>
 						</table>
 					</div>
@@ -379,7 +252,7 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="mdRiRespModalInit();"')
 			<div class="row mb-1" id="divRespSituacao" style="display:none;">
 				<div class="col-md-12">
 					<label for="selRespSituacao" class="infraLabelOpcional">Situação do Item de Demanda</label>
-					<select id="selRespSituacao" class="infraSelect form-select">
+					<select id="selRespSituacao" class="infraSelect form-select" data-automatica="<?= (int)$numIdSituacaoAutomatica ?>">
 						<option value=""></option>
 						<?= $strOptionsSituacao ?>
 					</select>
@@ -398,7 +271,6 @@ PaginaSEI::getInstance()->abrirBody($strTitulo, 'onload="mdRiRespModalInit();"')
 
 		<div class="md-ri-texto-rodape" id="divMdRiRespRodape"></div>
 
-		<input type="hidden" id="hdnRespDemandasJson" value="<?= PaginaSEI::tratarHTML((string)$strDemandasJson) ?>" />
 		<input type="hidden" id="hdnRespModo" value="<?= PaginaSEI::tratarHTML((string)$strModo) ?>" />
 		<input type="hidden" id="hdnRespTipo" value="<?= PaginaSEI::tratarHTML((string)$strTipo) ?>" />
 		<input type="hidden" id="hdnRespIdLinha" value="<?= PaginaSEI::tratarHTML((string)$strIdLinha) ?>" />

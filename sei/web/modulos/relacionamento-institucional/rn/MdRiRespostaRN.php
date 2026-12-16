@@ -108,6 +108,35 @@ class MdRiRespostaRN extends InfraRN
         }
     }
 
+    /**
+     * Mantem usuario, unidade e data de insercao das respostas que ja existiam (mesmo Controle e mesmo documento).
+     * O Salvar da Demanda regrava as respostas; so a resposta nova fica com os dados da sessao.
+     *
+     * @param MdRiRespostaDTO[] $arrObjRespostaNova
+     * @param MdRiRespostaDTO[] $arrObjRespostaExistente
+     * @return void
+     */
+    public static function manterAutoriaExistente(array $arrObjRespostaNova, array $arrObjRespostaExistente): void
+    {
+        $arrExistentePorChave = [];
+        foreach ($arrObjRespostaExistente as $objExistente) {
+            $strChave = (int)$objExistente->getNumIdMdRiCtrlDemanda() . '_' . (int)$objExistente->getDblIdDocumento();
+            $arrExistentePorChave[$strChave] = $objExistente;
+        }
+
+        foreach ($arrObjRespostaNova as $objNova) {
+            $strChave = (int)$objNova->getNumIdMdRiCtrlDemanda() . '_' . (int)$objNova->getDblIdDocumento();
+            if (!isset($arrExistentePorChave[$strChave])) {
+                continue;
+            }
+
+            $objExistente = $arrExistentePorChave[$strChave];
+            $objNova->setNumIdUnidade($objExistente->getNumIdUnidade());
+            $objNova->setNumIdUsuario($objExistente->getNumIdUsuario());
+            $objNova->setDtaDataInsercao($objExistente->getDtaDataInsercao());
+        }
+    }
+
     protected function possuiVinculoRespostaConectado($arrDados){
         $idDocumento    = isset($arrDados[0]) ? $arrDados[0] : null;
         $idMdRiCadastro = isset($arrDados[1]) ? $arrDados[1] : null;

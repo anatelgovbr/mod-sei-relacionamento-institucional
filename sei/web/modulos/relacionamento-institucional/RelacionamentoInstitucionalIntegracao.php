@@ -20,7 +20,7 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
      */
     public function getVersao()
     {
-        return '3.0.0';
+        return '3.1.0';
     }
 
     /**
@@ -97,20 +97,6 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 require_once dirname(__FILE__) . '/md_ri_tipo_resposta_cadastro.php';
                 return true;
 
-            case 'md_ri_tipo_reiteracao_desativar':
-            case 'md_ri_tipo_reiteracao_excluir':
-            case 'md_ri_tipo_reiteracao_reativar':
-            case 'md_ri_tipo_reiteracao_selecionar':
-            case 'md_ri_tipo_reiteracao_listar':
-                require_once dirname(__FILE__) . '/md_ri_tipo_reiteracao_lista.php';
-                return true;
-
-            case 'md_ri_tipo_reiteracao_alterar':
-            case 'md_ri_tipo_reiteracao_cadastrar':
-            case 'md_ri_tipo_reiteracao_consultar':
-                require_once dirname(__FILE__) . '/md_ri_tipo_reiteracao_cadastro.php';
-                return true;
-
             case 'md_ri_tipo_controle_desativar':
             case 'md_ri_tipo_controle_excluir':
             case 'md_ri_tipo_controle_reativar':
@@ -153,10 +139,6 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 require_once dirname(__FILE__) . '/md_ri_tipo_processo_cadastro.php';
 
                 return true;
-            case 'md_ri_criterio_cadastro_cadastrar':
-                require_once dirname(__FILE__) . '/md_ri_criterio_cadastro.php';
-                return true;
-
             case 'md_ri_tipo_controle_demanda_cadastrar':
             case 'md_ri_tipo_controle_demanda_consultar':
                 require_once dirname(__FILE__) . '/md_ri_tipo_controle_demanda_cadastro.php';
@@ -202,10 +184,6 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 require_once dirname(__FILE__) . '/md_ri_ctrl_demanda_modal.php';
                 return true;
 
-			case 'md_ri_solicitacao_modal':
-				require_once dirname(__FILE__) . '/md_ri_solicitacao_modal.php';
-				return true;
-
 			case 'md_ri_resposta_modal':
 				require_once dirname(__FILE__) . '/md_ri_resposta_modal.php';
 				return true;
@@ -250,19 +228,13 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 require_once dirname(__FILE__) . '/md_ri_tipo_controle_demanda_entidades_relacionadas_selecionar.php';
                 return true;
 
-            case 'md_ri_resposta_cadastrar':
-            case 'md_ri_resposta_consultar':
-                require_once dirname(__FILE__) . '/md_ri_resposta_cadastro.php';
+            case 'md_ri_resposta_listar':
+                require_once dirname(__FILE__) . '/md_ri_resposta_lista_modal.php';
                 return true;
 
             case 'md_ri_tipos_referencias_cadastrar':
             case 'md_ri_tipos_referencias_consultar':
                 require_once dirname(__FILE__) . '/md_ri_tipos_referencias_cadastro.php';
-                return true;
-
-            case 'md_ri_reiteracao_cadastrar':
-            case 'md_ri_reiteracao_consultar':
-                require_once dirname(__FILE__) . '/md_ri_reiteracao_cadastro.php';
                 return true;
 
             case 'md_ri_cadastro_listar':
@@ -397,7 +369,7 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                     'tela'           => $this->obterPostObrigatorio('tela')
 
                 ];
-                $xml            = MdRiReiteracaoINT::gerarXMLValidacaoNumeroSEI($arrParamentros);
+                $xml            = MdRiCadastroINT::gerarXMLValidacaoNumeroSEI($arrParamentros);
                 break;
 
             case 'md_ri_uf_auto_completar':
@@ -419,22 +391,12 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 $xml = InfraAjax::gerarXMLItensArrInfraDTO($arrCidadeDTO, 'IdCidade', 'Nome');
                 break;
 
-            case 'md_ri_calcular_dias_uteis' :
-                $calcularDiaRN = new MdRiCalculoDiaUtilRN();
-                $xml           = MdRiReiteracaoINT::gerarXMLDataCalculada($calcularDiaRN->calcularDia($this->obterPostObrigatorio('sinDiaUtil'), $this->obterPostObrigatorio('qtdeDia')));
-                break;
-
-            case 'md_ri_unidade_auto_completar':
-                $arrObjUnidadeDTO = MdRiCadastroINT::unidadeAutoCompletar($this->obterPostObrigatorio('palavras_pesquisa'));
-                $xml              = InfraAjax::gerarXMLItensArrInfraDTO($arrObjUnidadeDTO, 'IdUnidade', 'Descricao');
-                break;
-
             case 'md_ri_buscar_dados_demandante':
-                $xml = MdRiCadastroINT::gerarXmlDadosDemandante($this->obterPostObrigatorio('id_documento'));
+                $xml = MdRiCadastroINT::gerarXmlDadosDemandante((array)$this->obterPostObrigatorio('id_documento', true));
                 break;
 
             case 'md_ri_validar_dados_demandante':
-                $xml = MdRiCadastroINT::retornaXmlValidarDemandante($this->obterPostObrigatorio('id_contato'));
+                $xml = MdRiCadastroINT::retornaXmlValidarDemandantes((array)$this->obterPostObrigatorio('id_contato', true));
                 break;
 
             case 'md_ri_valid_exclusao_class_subt':
@@ -443,14 +405,6 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
 
             case 'md_ri_validar_exclusao_dados_demanda':
                 $xml = MdRiCadastroINT::validarExclusaoDadosDemanda($this->obterPostObrigatorio('id_md_ri_cadastro'));
-                break;
-
-            case 'md_ri_retorna_siglas_unidades':
-                $xml = MdRiReiteracaoINT::retornaXMLSiglasUnidades($this->obterPostObrigatorio('arrUnidades', true), $this->obterPostObrigatorio('isTabela'));
-                break;
-
-            case 'md_ri_validar_resposta_sem_merito':
-                $xml = MdRiRespostaReiteracaoINT::verificaRespostaMerito($this->obterPostObrigatorio('idRelReitDoc'));
                 break;
 
             case 'md_ri_uf_por_cidade':
@@ -490,18 +444,6 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
                 }
                 break;
 
-			case 'md_ri_solicitacao_ctx_set':
-				try {
-					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_solic_id_linha', isset($_POST['id_linha']) ? (string)$_POST['id_linha'] : '');
-					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_solic_modo', isset($_POST['modo']) ? (string)$_POST['modo'] : 'I');
-					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_solic_id_cadastro', isset($_POST['id_md_ri_cadastro']) ? (int)$_POST['id_md_ri_cadastro'] : 0);
-					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_solic_id_procedimento', isset($_POST['id_procedimento']) ? (int)$_POST['id_procedimento'] : 0);
-					$xml = '<resultado>1</resultado>';
-				} catch (Throwable $objThrowable) {
-					InfraAjax::processarExcecao($objThrowable);
-				}
-				break;
-
 			case 'md_ri_resposta_ctx_set':
 				try {
 					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_resp_id_linha', isset($_POST['id_linha']) ? (string)$_POST['id_linha'] : '');
@@ -521,6 +463,23 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
 					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_tp_ref_id_cadastro', isset($_POST['id_md_ri_cadastro']) ? (int)$_POST['id_md_ri_cadastro'] : 0);
 					SessaoSEI::getInstance()->setAtributo('md_ri_ctx_tp_ref_id_procedimento', isset($_POST['id_procedimento']) ? (int)$_POST['id_procedimento'] : 0);
 					$xml = '<resultado>1</resultado>';
+				} catch (Throwable $objThrowable) {
+					InfraAjax::processarExcecao($objThrowable);
+				}
+				break;
+
+			case 'md_ri_tipos_referencias_incluir':
+			case 'md_ri_tipos_referencias_alterar':
+			case 'md_ri_tipos_referencias_excluir':
+				try {
+					$xml = MdRiRelCadastroTipoControleINT::gerarXmlGravarReferencia(str_replace('md_ri_tipos_referencias_', '', $strAcao), [
+						'id_procedimento' => (int)PaginaSEI::POST('id_procedimento'),
+						'id_md_ri_cadastro' => (int)PaginaSEI::POST('id_md_ri_cadastro'),
+						'numero' => trim((string)PaginaSEI::POST('numero')),
+						'id_tipo_controle' => (int)PaginaSEI::POST('id_tipo_controle'),
+						'numero_anterior' => (string)PaginaSEI::POST('numero_anterior'),
+						'id_tipo_controle_anterior' => (int)PaginaSEI::POST('id_tipo_controle_anterior'),
+					]);
 				} catch (Throwable $objThrowable) {
 					InfraAjax::processarExcecao($objThrowable);
 				}
@@ -1299,7 +1258,7 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
 
         // A arvore usa o title nativo do browser, que nao renderiza HTML
         $strSeparador = $bolArvoreProcesso ? "\n" . str_repeat('_', 30) . "\n" : '<hr>';
-        $strTextoProximosPrazos = count($arrBlocosPrazo) > 0 ? "\n" . implode($strSeparador, $arrBlocosPrazo) : '';
+        $strTextoProximosPrazos = implode($strSeparador, $arrBlocosPrazo);
 
         $strIcone = $this->retornarIconeSituacaoProcessoRI($arrResumo);
         $strTitulo = $this->montarTituloTooltipControleDemandas($arrObjCadastroAderenteDTO);
@@ -1413,7 +1372,7 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
     }
 
     /**
-     * Impede desativacao de unidade vinculada a criterios do modulo
+     * Impede desativacao de unidade vinculada a Tipo de Controle de Demandas
      *
      * @param mixed $arrObjUnidadeAPI
      * @return mixed
@@ -1424,15 +1383,9 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
             $arrIds[] = $objUnidade->getIdUnidade();
         }
 
-        $objMdRiRelCriterioCadastroUnidadeRN = new MdRiRelCriterioCadastroUnidadeRN();
-        $objMdRiRelCriterioCadastroUnidadeDTO = new MdRiRelCriterioCadastroUnidadeDTO();
-        $objMdRiRelCriterioCadastroUnidadeDTO->setNumIdUnidade($arrIds, InfraDTO::$OPER_IN);
-        $objMdRiRelCriterioCadastroUnidadeDTO->retTodos();
-        $countUnidade = $objMdRiRelCriterioCadastroUnidadeRN->contar($objMdRiRelCriterioCadastroUnidadeDTO);
-
-        if ($countUnidade > 0) {
+        if ($this->isUnidadeVinculadaTipoControleDemanda($arrIds)) {
             $objInfraException = new InfraException();
-            $objInfraException->adicionarValidacao('Nao e possivel desativar esta Unidade, pois a mesma esta vinculada aos Criterios para Cadastro do Modulo Controle de Demandas.');
+            $objInfraException->adicionarValidacao('Nao e possivel desativar esta Unidade, pois a mesma esta vinculada a Tipo de Controle de Demandas do Modulo Controle de Demandas.');
             $objInfraException->lancarValidacoes();
         }
 
@@ -1441,7 +1394,7 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
     }
 
     /**
-     * Impede exclusao de unidade vinculada a criterios do modulo
+     * Impede exclusao de unidade vinculada a Tipo de Controle de Demandas
      *
      * @param mixed $arrObjUnidadeAPI
      * @return mixed
@@ -1452,20 +1405,30 @@ class RelacionamentoInstitucionalIntegracao extends SeiIntegracao
             $arrIds[] = $objUnidade->getIdUnidade();
         }
 
-        $objMdRiRelCriterioCadastroUnidadeRN = new MdRiRelCriterioCadastroUnidadeRN();
-        $objMdRiRelCriterioCadastroUnidadeDTO = new MdRiRelCriterioCadastroUnidadeDTO();
-        $objMdRiRelCriterioCadastroUnidadeDTO->setNumIdUnidade($arrIds, InfraDTO::$OPER_IN);
-        $objMdRiRelCriterioCadastroUnidadeDTO->retTodos();
-        $countUnidade = $objMdRiRelCriterioCadastroUnidadeRN->contar($objMdRiRelCriterioCadastroUnidadeDTO);
-
-        if ($countUnidade > 0) {
+        if ($this->isUnidadeVinculadaTipoControleDemanda($arrIds)) {
             $objInfraException = new InfraException();
-            $objInfraException->adicionarValidacao('Nao e possivel excluir esta Unidade, pois a mesma esta vinculada aos Criterios para Cadastro do Modulo Controle de Demandas.');
+            $objInfraException->adicionarValidacao('Nao e possivel excluir esta Unidade, pois a mesma esta vinculada a Tipo de Controle de Demandas do Modulo Controle de Demandas.');
             $objInfraException->lancarValidacoes();
         }
 
 
         return parent::excluirUnidade($arrObjUnidadeAPI);
+    }
+
+    /**
+     * Indica se alguma das unidades esta vinculada a um Tipo de Controle de Demandas
+     *
+     * @param int[] $arrIdUnidade
+     * @return bool
+     */
+    private function isUnidadeVinculadaTipoControleDemanda(array $arrIdUnidade): bool
+    {
+        $objRelTipoControleUnidadeDTO = new MdRiRelTipoControleDemandaUnidadeDTO();
+        $objRelTipoControleUnidadeDTO->retNumIdUnidade();
+        $objRelTipoControleUnidadeDTO->setNumIdUnidade($arrIdUnidade, InfraDTO::$OPER_IN);
+        $objRelTipoControleUnidadeDTO->setNumMaxRegistrosRetorno(1);
+
+        return count(MdRiRelTipoControleDemandaUnidadeRN::getInstance()->listar($objRelTipoControleUnidadeDTO)) > 0;
     }
 
 

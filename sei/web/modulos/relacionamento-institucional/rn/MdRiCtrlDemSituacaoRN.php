@@ -68,6 +68,10 @@ class MdRiCtrlDemSituacaoRN extends InfraRN
 				$objDTO->setStrSinConcluiFluxo('N');
 			}
 
+			if (!$objDTO->isSetStrSinRespostaAutomatica() || InfraString::isBolVazia($objDTO->getStrSinRespostaAutomatica())) {
+				$objDTO->setStrSinRespostaAutomatica('N');
+			}
+
 			// Se a ordem não veio setada, definir automaticamente ao final do tipo
 			if (!$objDTO->isSetNumOrdem() || InfraString::isBolVazia($objDTO->getNumOrdem())) {
 				$numIdTipoControleDemanda = (int)$objDTO->getNumIdTipoControleDemanda();
@@ -98,6 +102,11 @@ class MdRiCtrlDemSituacaoRN extends InfraRN
 				$objDTO->setStrSinConcluiFluxo('N');
 			}
 
+			// Situação que deixa de concluir o fluxo perde a seleção automática na resposta
+			if ($objDTO->getStrSinConcluiFluxo() === 'N') {
+				$objDTO->setStrSinRespostaAutomatica('N');
+			}
+
 			$objInfraException = new InfraException();
 			$this->validarSituacao($objDTO, $objInfraException);
 			$objInfraException->lancarValidacoes();
@@ -119,6 +128,11 @@ class MdRiCtrlDemSituacaoRN extends InfraRN
 			SessaoSEI::getInstance()->validarAuditarPermissao('md_ri_ctrl_dem_situacao_desativar');
 			$objBD = new MdRiCtrlDemSituacaoBD($this->getObjInfraIBanco());
 			foreach ($arrObjDTO as $objDTO) {
+				// Situação desativada perde a seleção automática na resposta
+				$objSemAutomaticaDTO = new MdRiCtrlDemSituacaoDTO();
+				$objSemAutomaticaDTO->setNumIdMdRiCtrlDemSituacao($objDTO->getNumIdMdRiCtrlDemSituacao());
+				$objSemAutomaticaDTO->setStrSinRespostaAutomatica('N');
+				$objBD->alterar($objSemAutomaticaDTO);
 				$objBD->desativar($objDTO);
 			}
 		} catch (Exception $objException) {
@@ -266,6 +280,64 @@ class MdRiCtrlDemSituacaoRN extends InfraRN
 			if (!in_array($strSinConcluiFluxo, $arrConcluirFluxoOpcoes)) {
 				$objInfraException->adicionarValidacao('Conclui fluxo inválido');
 			}
+		}
+
+		$this->validarRespostaAutomatica($objDTO, $numIdTipoControleDemanda, $objInfraException);
+	}
+
+	/**
+	 * Valida a seleção automática na resposta: só em situação ativa que conclui o fluxo e em uma só situação por Tipo de Controle
+	 *
+	 * @param MdRiCtrlDemSituacaoDTO $objDTO
+	 * @param int $numIdTipoControleDemanda
+	 * @param InfraException $objInfraException
+	 * @return void
+	 */
+	private function validarRespostaAutomatica(MdRiCtrlDemSituacaoDTO $objDTO, int $numIdTipoControleDemanda, InfraException $objInfraException): void
+	{
+		if (!$objDTO->isSetStrSinRespostaAutomatica() || $objDTO->getStrSinRespostaAutomatica() === 'N') {
+			return;
+		}
+
+		if ($objDTO->getStrSinRespostaAutomatica() !== 'S') {
+			$objInfraException->adicionarValidacao('Seleção automática na resposta inválida');
+			return;
+		}
+
+		if ($objDTO->getStrSinConcluiFluxo() !== 'S') {
+			$objInfraException->adicionarValidacao('Somente situação que conclui o fluxo pode ser selecionada automaticamente na resposta de mérito');
+			return;
+		}
+
+		$numIdSituacao = $objDTO->isSetNumIdMdRiCtrlDemSituacao() ? (int)$objDTO->getNumIdMdRiCtrlDemSituacao() : 0;
+		if ($numIdSituacao > 0) {
+			$objAtualDTO = new MdRiCtrlDemSituacaoDTO();
+			$objAtualDTO->setNumIdMdRiCtrlDemSituacao($numIdSituacao);
+			$objAtualDTO->setBolExclusaoLogica(false);
+			$objAtualDTO->retStrSinAtivo();
+			$objAtualDTO = $this->consultar($objAtualDTO);
+			if ($objAtualDTO instanceof MdRiCtrlDemSituacaoDTO && $objAtualDTO->getStrSinAtivo() === 'N') {
+				$objInfraException->adicionarValidacao('Situação desativada não pode ser selecionada automaticamente na resposta de mérito');
+				return;
+			}
+		}
+
+		if ($numIdTipoControleDemanda <= 0) {
+			return;
+		}
+
+		$objMarcadaDTO = new MdRiCtrlDemSituacaoDTO();
+		$objMarcadaDTO->setNumIdTipoControleDemanda($numIdTipoControleDemanda);
+		$objMarcadaDTO->setStrSinRespostaAutomatica('S');
+		if ($numIdSituacao > 0) {
+			$objMarcadaDTO->setNumIdMdRiCtrlDemSituacao($numIdSituacao, InfraDTO::$OPER_DIFERENTE);
+		}
+		$objMarcadaDTO->setBolExclusaoLogica(false);
+		$objMarcadaDTO->retStrNome();
+		$objMarcadaDTO->setNumMaxRegistrosRetorno(1);
+		$arrObjMarcadaDTO = $this->listar($objMarcadaDTO);
+		if (count($arrObjMarcadaDTO) > 0) {
+			$objInfraException->adicionarValidacao('A situação "' . $arrObjMarcadaDTO[0]->getStrNome() . '" já está selecionada automaticamente na resposta de mérito deste Tipo de Controle de Demanda');
 		}
 	}
 

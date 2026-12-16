@@ -59,6 +59,7 @@ class MdRiCtrlDemandaDTO extends InfraDTO
         $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_STR, 'SiglaUsuario', 'usrctrl.sigla', 'usuario usrctrl');
 
         $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_STR, 'NomeTipoDemanda', 'tp.tipo_demanda', 'md_ri_tipo_demanda tp');
+        $this->adicionarAtributoTabelaRelacionada(InfraDTO::$PREFIXO_NUM, 'IdTipoControleDemandaCadastro', 'cad.id_md_ri_tp_ctrl_demanda', 'md_ri_cadastro cad');
     }
 
 	// Aliases de compatibilidade (legado Relacionamento Institucional)

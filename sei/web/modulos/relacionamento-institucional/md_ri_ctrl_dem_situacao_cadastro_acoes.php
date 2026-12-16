@@ -21,6 +21,7 @@ try {
 	$objSituacaoDTO = new MdRiCtrlDemSituacaoDTO();
 	$strDescricao = '';
 	$strSinConcluiFluxo = 'N';
+	$strSinRespostaAutomatica = 'N';
 	$strDisabled = '';
 
 	$bolConsulta = ($_GET['acao'] === 'md_ri_ctrl_dem_situacao_consultar');
@@ -60,12 +61,14 @@ try {
 		}
 		$strDescricao = $objSituacaoDTO->isSetStrDescricao() ? (string)$objSituacaoDTO->getStrDescricao() : '';
 		$strSinConcluiFluxo = $objSituacaoDTO->isSetStrSinConcluiFluxo() ? (string)$objSituacaoDTO->getStrSinConcluiFluxo() : 'N';
+		$strSinRespostaAutomatica = $objSituacaoDTO->isSetStrSinRespostaAutomatica() ? (string)$objSituacaoDTO->getStrSinRespostaAutomatica() : 'N';
 	}
 
 	if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$bolConsulta) {
 		$strNome = trim((string)PaginaSEI::POST('txtNome'));
 		$strDescricaoPost = trim((string)PaginaSEI::POST('txtDescricao'));
-		$strSinConcluiFluxoPost = isset($_POST['chkConcluiFluxo']) ? 'S' : 'N';
+		$strSinConcluiFluxoPost = (isset($_POST['rdoConcluiFluxo']) && $_POST['rdoConcluiFluxo'] === 'S') ? 'S' : 'N';
+		$strSinRespostaAutomaticaPost = (isset($_POST['rdoRespostaAutomatica']) && $_POST['rdoRespostaAutomatica'] === 'S') ? 'S' : 'N';
 		$numIdSituacaoPost = isset($_POST['hdnIdSituacao']) ? (int)$_POST['hdnIdSituacao'] : 0;
 
 		$objSalvarDTO = new MdRiCtrlDemSituacaoDTO();
@@ -76,6 +79,7 @@ try {
 		$objSalvarDTO->setStrNome($strNome);
 		$objSalvarDTO->setStrDescricao($strDescricaoPost !== '' ? $strDescricaoPost : null);
 		$objSalvarDTO->setStrSinConcluiFluxo($strSinConcluiFluxoPost);
+		$objSalvarDTO->setStrSinRespostaAutomatica($strSinRespostaAutomaticaPost);
 
 		try {
 			if ($numIdSituacaoPost > 0) {
@@ -104,6 +108,7 @@ try {
 			$objSituacaoDTO = $objSalvarDTO;
 			$strDescricao = $strDescricaoPost;
 			$strSinConcluiFluxo = $strSinConcluiFluxoPost;
+			$strSinRespostaAutomatica = $strSinRespostaAutomaticaPost;
 		}
 	}
 

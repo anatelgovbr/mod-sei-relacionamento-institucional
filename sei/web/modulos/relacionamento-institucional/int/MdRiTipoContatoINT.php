@@ -6,6 +6,25 @@ require_once dirname(__FILE__) . '/../../../SEI.php';
 class MdRiTipoContatoINT extends InfraINT
 {
 	/**
+	 * Ids dos tipos de contato vinculados ao Tipo de Controle de Demandas
+	 *
+	 * @param int $numIdTipoControleDemanda
+	 * @return int[]
+	 */
+	public static function listarIdsTipoContatoPorTipoControle(int $numIdTipoControleDemanda): array
+	{
+		if ($numIdTipoControleDemanda <= 0) {
+			return [];
+		}
+
+		$objRelTipoControleContDTO = new MdRiRelTipoControleDemandaContDTO();
+		$objRelTipoControleContDTO->retNumIdTipoContato();
+		$objRelTipoControleContDTO->setNumIdTipoControleDemanda($numIdTipoControleDemanda);
+
+		return InfraArray::converterArrInfraDTO(MdRiRelTipoControleDemandaContRN::getInstance()->listar($objRelTipoControleContDTO), 'IdTipoContato');
+	}
+
+	/**
 	 * Retorna sugestoes de Tipo de Contato para autocomplete.
 	 *
 	 * @param string $strPalavrasPesquisa Termo de pesquisa digitado
@@ -109,13 +128,9 @@ class MdRiTipoContatoINT extends InfraINT
 						}
 					}
 				} else {
-					// Sem grupo parametrizado: mantem comportamento antigo (criterio fixo)
-					$objRelCritCadTipoContatoDTO = new MdRiRelCriterioCadastroTipoContatoDTO();
-					$objRelCritCadTipoContatoDTO->setNumIdCriterioCadastro(MdRiCriterioCadastroRN::ID_CRITERIO_CADASTRO);
-					$objRelCritCadTipoContatoDTO->retNumIdTipoContato();
-
-					$objRelCritCadTipoContatoRN = new MdRiRelCriterioCadastroTipoContatoRN();
-					$arrIdTipoContato = InfraArray::converterArrInfraDTO($objRelCritCadTipoContatoRN->listar($objRelCritCadTipoContatoDTO), 'IdTipoContato');
+					// Sem grupo parametrizado: tipos de contato do Tipo de Controle de Demandas da tela
+					$numIdTipoControleDemandaCtx = SessaoSEI::getInstance()->isSetAtributo('md_ri_ctx_id_tipo_controle_demanda') ? (int)SessaoSEI::getInstance()->getAtributo('md_ri_ctx_id_tipo_controle_demanda') : 0;
+					$arrIdTipoContato = self::listarIdsTipoContatoPorTipoControle($numIdTipoControleDemandaCtx);
 				}
 
 				if (count($arrIdTipoContato) > 0) {
